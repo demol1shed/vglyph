@@ -100,6 +100,47 @@ ConvertConfig fit(std::uint32_t src_w, std::uint32_t src_h, std::uint32_t term_c
     return c != nullptr ? *c : ConvertConfig{};
 }
 
+// Converts and renders 50 busy frames, checks that none of them allocated and
+// returns the size of the longest output.
+std::size_t longest_output_without_allocating(const ConvertConfig& config) {
+    const GridSize grid = grid_of(160, 90, config);
+    const std::vector<std::uint8_t> quiet = black_rgb(grid.sample_w, grid.sample_h);
+    const std::vector<std::uint8_t> busy = noisy_rgb(grid.sample_w, grid.sample_h);
+
+    // Warm up with the cheapest possible frame: if the writer sized its buffer
+    // from the first frame's bytes instead of the grid, the busy frames below
+    // would have to grow it.
+    AsciiFrame frame;
+    FrameWriter writer;
+    VGLYPH_CHECK(convert(quiet, grid.sample_w, grid.sample_h, config, frame).ok());
+    VGLYPH_CHECK(writer.render(frame).value_if() != nullptr);
+
+    constexpr int kFrames = 50;
+    std::size_t longest = 0;
+    g_allocations.store(0);
+    g_counting.store(true);
+    for (int i = 0; i < kFrames; ++i) {
+        const Status converted = convert(busy, grid.sample_w, grid.sample_h, config, frame);
+        const Result<std::string_view> out = writer.render(frame);
+        const std::string_view* view = out.value_if();
+        if (!converted.ok() || view == nullptr) {
+            g_counting.store(false);
+            VGLYPH_CHECK(converted.ok() && view != nullptr);
+            return longest;
+        }
+        longest = std::max(longest, view->size());
+    }
+    g_counting.store(false);
+
+    // MSVC's debug STL allocates a container proxy whenever a std::string is
+    // constructed (every Status and Error), so the count only means something
+    // with iterator debugging off; the Release builds cover it.
+#if !defined(_ITERATOR_DEBUG_LEVEL) || _ITERATOR_DEBUG_LEVEL == 0
+    VGLYPH_CHECK(g_allocations.load() == 0);
+#endif
+    return longest;
+}
+
 }  // namespace
 
 // ---- FrameWriter -----------------------------------------------------------
@@ -137,43 +178,21 @@ VGLYPH_TEST(frame_writer_rejects_a_malformed_frame) {
 VGLYPH_TEST(frame_writer_does_not_allocate_after_the_grid_is_set) {
     constexpr std::uint32_t kCols = 80;
     const ConvertConfig config = worst_case_config(kCols);
-    const GridSize grid = grid_of(160, 90, config);
-    const std::vector<std::uint8_t> quiet = black_rgb(grid.sample_w, grid.sample_h);
-    const std::vector<std::uint8_t> busy = noisy_rgb(grid.sample_w, grid.sample_h);
-
-    // Warm up with the cheapest possible frame: if the writer sized its buffer
-    // from the first frame's bytes instead of the grid, the busy frames below
-    // would have to grow it.
-    AsciiFrame frame;
-    FrameWriter writer;
-    VGLYPH_CHECK(convert(quiet, grid.sample_w, grid.sample_h, config, frame).ok());
-    VGLYPH_CHECK(writer.render(frame).value_if() != nullptr);
-
-    constexpr int kFrames = 50;
-    std::size_t longest = 0;
-    g_allocations.store(0);
-    g_counting.store(true);
-    for (int i = 0; i < kFrames; ++i) {
-        const Status converted = convert(busy, grid.sample_w, grid.sample_h, config, frame);
-        const Result<std::string_view> out = writer.render(frame);
-        const std::string_view* view = out.value_if();
-        if (!converted.ok() || view == nullptr) {
-            g_counting.store(false);
-            VGLYPH_CHECK(converted.ok() && view != nullptr);
-            return;
-        }
-        longest = std::max(longest, view->size());
-    }
-    g_counting.store(false);
-
-    // MSVC's debug STL allocates a container proxy whenever a std::string is
-    // constructed (every Status and Error), so the count only means something
-    // with iterator debugging off; the Release builds cover it.
-#if !defined(_ITERATOR_DEBUG_LEVEL) || _ITERATOR_DEBUG_LEVEL == 0
-    VGLYPH_CHECK(g_allocations.load() == 0);
-#endif
+    const std::size_t longest = longest_output_without_allocating(config);
     // The busy frames really were large, so the buffer had to be sized up front.
-    VGLYPH_CHECK(longest > 20 * static_cast<std::size_t>(kCols) * grid.rows);
+    VGLYPH_CHECK(longest > 20 * static_cast<std::size_t>(kCols) * grid_of(160, 90, config).rows);
+}
+
+VGLYPH_TEST(dithered_frames_do_not_allocate_after_the_grid_is_set) {
+    ConvertConfig braille = worst_case_config(80);
+    braille.render_mode = RenderMode::Braille;
+    braille.dither_mode = DitherMode::FloydSteinberg;
+    VGLYPH_CHECK(longest_output_without_allocating(braille) > 0);
+
+    ConvertConfig sobel = worst_case_config(80);
+    sobel.render_mode = RenderMode::SobelAscii;
+    sobel.dither_mode = DitherMode::Bayer4x4;
+    VGLYPH_CHECK(longest_output_without_allocating(sobel) > 0);
 }
 
 // ---- fit_grid --------------------------------------------------------------
