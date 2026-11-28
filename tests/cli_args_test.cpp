@@ -7,6 +7,7 @@
 #include "test_framework.hpp"
 
 using vglyph::ColorMode;
+using vglyph::DitherMode;
 using vglyph::ErrorCode;
 using vglyph::RenderMode;
 using vglyph::Result;
@@ -98,9 +99,13 @@ VGLYPH_TEST(mode_braille_selects_the_dot_matrix_mode) {
     VGLYPH_CHECK(o.config.render_mode == RenderMode::Braille);
 }
 
-VGLYPH_TEST(unfinished_features_are_rejected_as_not_implemented) {
-    VGLYPH_CHECK(usage_error(parse({"convert", "a", "-o", "o.txt", "--dither", "bayer"}), "not implemented"));
-    VGLYPH_CHECK(usage_error(parse({"convert", "a", "-o", "o.txt", "--dither", "floyd"}), "not implemented"));
+VGLYPH_TEST(dither_selects_none_bayer_or_floyd) {
+    const auto mode = [](const char* name) {
+        return ok(parse({"convert", "a", "-o", "o.txt", "--dither", name})).config.dither_mode;
+    };
+    VGLYPH_CHECK(mode("none") == DitherMode::None);
+    VGLYPH_CHECK(mode("bayer") == DitherMode::Bayer4x4);
+    VGLYPH_CHECK(mode("floyd") == DitherMode::FloydSteinberg);
 }
 
 VGLYPH_TEST(visual_formats_come_from_flag_or_extension) {

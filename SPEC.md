@@ -275,7 +275,7 @@ To prevent memory exhaustion and integer overflow on malformed or adversarial in
 | `--mode <mode>` | `ascii`, `halfblock`, `braille`, `sobel` | `convert`, `play` | Rendering mode |
 | `--color <mode>` | `mono`, `gray`, `fg`, `fgbg` | `convert`, `play` | Color mapping mode |
 | `--charset <string>` | `" .:-=+*#%@"` | `convert`, `play` | Custom dark-to-bright glyph ramp |
-| `--dither <mode>` | `none`, `bayer`, `floyd` | `convert`, `play` | Dithering algorithm (`bayer` and `floyd` are parsed but exit `2` with a "not implemented" error until Phase 5) |
+| `--dither <mode>` | `none`, `bayer`, `floyd` | `convert`, `play` | Dithering algorithm (section 4.3) |
 | `--brightness <float>` | `-1.0..1.0` (`0.0`) | `convert`, `play` | Brightness offset |
 | `--contrast <float>` | `0.0..4.0` (`1.0`) | `convert`, `play` | Contrast factor |
 | `--gamma <float>` | `0.1..4.0` (`1.0`) | `convert`, `play` | Gamma curve |

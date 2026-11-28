@@ -80,10 +80,6 @@ constexpr std::array<OptionSpec, 19> kOptions{{
     return "'" + std::string(s) + "'";
 }
 
-[[nodiscard]] Error not_implemented(std::string_view what) {
-    return usage_error(std::string(what) + " is not implemented yet");
-}
-
 [[nodiscard]] Error bad_value(std::string_view option, std::string_view value,
                               std::string_view expected) {
     return usage_error("invalid value " + quoted(value) + " for " + std::string(option) +
@@ -232,8 +228,10 @@ constexpr std::array<FormatName, 5> kFormats{{
         case Opt::Dither:
             if (value == "none") {
                 c.dither_mode = DitherMode::None;
-            } else if (value == "bayer" || value == "floyd") {
-                return not_implemented("--dither " + std::string(value));
+            } else if (value == "bayer") {
+                c.dither_mode = DitherMode::Bayer4x4;
+            } else if (value == "floyd") {
+                c.dither_mode = DitherMode::FloydSteinberg;
             } else {
                 return bad_value(spec.long_name, value, "none, bayer, floyd");
             }
@@ -360,7 +358,7 @@ std::string_view usage_text() noexcept {
            "      --mode <mode>       ascii, halfblock, braille, sobel (ascii)\n"
            "      --color <mode>      mono, gray, fg, fgbg (fg)\n"
            "      --charset <string>  Dark-to-bright glyph ramp, at least 2 glyphs\n"
-           "      --dither <mode>     none (bayer, floyd: not yet)\n"
+           "      --dither <mode>     none, bayer, floyd (none)\n"
            "      --brightness <f>    -1.0..1.0 (0.0)\n"
            "      --contrast <f>      0.0..4.0 (1.0)\n"
            "      --gamma <f>         0.1..4.0 (1.0)\n"
