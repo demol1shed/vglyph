@@ -2,12 +2,12 @@
 
 A fast, minimal, cross-platform ASCII art converter and player for photos, animated GIFs, and videos.
 
-> **Status: pre-alpha.** The conversion engine, the FFmpeg media reader, the glyph rasterizer and the `vglyph` CLI (`convert` to `.txt`/`.ans`/`.png`/`.gif`/`.mp4`, `play`, `info`) work. Dithering and the GUI are specified in [`SPEC.md`](SPEC.md) but not implemented yet.
+> **Status: pre-alpha.** The conversion engine, the FFmpeg media reader, the glyph rasterizer and the `vglyph` CLI (`convert` to `.txt`/`.ans`/`.png`/`.gif`/`.mp4`, `play`, `info`) work. The GUI is specified in [`SPEC.md`](SPEC.md) but not implemented yet.
 
 ## Planned features
 
 - **One decoding path:** PNG, JPEG, WebP, BMP, animated GIF, and common video containers (MP4, MKV, WebM, MOV, AVI) all go through FFmpeg.
-- **Rendering modes:** classic luminance ramps, Unicode half-blocks (`▀`) for double vertical resolution, Sobel edge-aware ASCII, Braille (`2x4` dots), and 24-bit TrueColor foreground/background. Dithering follows later.
+- **Rendering modes:** classic luminance ramps, Unicode half-blocks (`▀`) for double vertical resolution, Sobel edge-aware ASCII, Braille (`2x4` dots), Bayer and Floyd-Steinberg dithering, and 24-bit TrueColor foreground/background.
 - **Terminal playback:** flicker-free, PTS-paced playback with `vglyph play`.
 - **Export:** text and ANSI (`.txt`, `.ans`), and rasterized `.png`, `.gif`, `.mp4` using an embedded OFL monospace font or your own `.ttf`.
 - **Desktop GUI:** a lightweight SDL3 + Dear ImGui front end with live preview and non-blocking export.
@@ -33,10 +33,9 @@ vglyph info    clip.mp4
   - `.png`, `.gif` and `.mp4` are drawn with the embedded JetBrains Mono, or a TrueType font given with `--font`, at `--font-size` (8..64, default 16). `--crf` sets MP4 quality. The file is written to `<output>.vglyph-tmp` first and renamed when complete, so a failed or interrupted export leaves an existing output untouched.
 - `play` draws photos, GIFs and videos in the terminal, paced by the frames' timestamps. `Space` pauses, `l` toggles looping, `q` or `Esc` quits; resizing the terminal refits the picture. It needs an interactive terminal. Audio is not played.
 - `info` prints `key: value` lines of the file's metadata.
+- `--dither bayer|floyd` (`convert`, `play`) dithers wherever brightness picks a glyph or a dot: the `ascii` and `sobel` ramps, `braille` dots and `halfblock` with `--color mono`. In video, `floyd` noise can shimmer; `bayer` stays stable.
 
 Run `vglyph --help` for every option. Exit codes: `0` success, `1` runtime error, `2` bad usage (including `--frame` past the end), `130` interrupted.
-
-Not available yet: `--dither bayer|floyd` (Phase 5).
 
 Known limits: pass `--font` only fonts you trust, because the font parser (`stb_truetype`) does not validate the offsets inside a font file and a crafted one can crash vglyph or make it read memory it should not. Interactive `play` has been run on Linux only; the Windows console code is compiled and smoke-tested in CI but not yet tried by hand. On Linux, arrow keys quit the player (they start with `Esc`). Interrupting an export has likewise been tried on Linux only. If an export is killed and leaves `<output>.vglyph-tmp` behind, delete it before exporting to the same file again.
 
