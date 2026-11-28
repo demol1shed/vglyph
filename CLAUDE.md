@@ -126,12 +126,13 @@ After coding and test runs for a phase are complete, present a concise **Self-Au
 
 ## 6. Phase Tracking
 
-- **Current Phase:** Phase 5 (Advanced Modular Filters)
+- **Current Phase:** Phase 6 (Desktop GUI, `vglyph-gui`)
 - **Completed Phases:** Phase 0 (Project Skeleton and Build Gate): verified locally and in CI (Linux GCC/Clang with ASan+UBSan, Windows MSVC).
   Phase 1 (Error Model and Core Conversion Engine): verified locally and in CI (Linux GCC/Clang with ASan+UBSan, Windows MSVC); merged in PRs #5, #6 and #7.
   Phase 2 (FFmpeg Media Reader): verified locally and in CI (Linux GCC/Clang with ASan+UBSan, Windows MSVC); merged in PRs #9, #10 and #11.
   Phase 3 (Text Serialization and `vglyph` CLI): verified locally and in CI (Linux GCC/Clang with ASan+UBSan, Windows MSVC); merged in PRs #13, #14, #15, #16 and #17. Interactive `play` was checked by hand on Linux (mp4, GIF, photos, resize, terminal restore after Ctrl+C); the Windows Terminal check was not possible (no Windows machine), see the carry-over.
   Phase 4 (Glyph Rasterizer and Visual/Video Export): verified locally and in CI (Linux GCC/Clang with ASan+UBSan, Windows MSVC); merged in PRs #19, #20, #21, #22, #23, #24, #25, #26 and #28. PNG, GIF and MP4 export and `SIGINT` / `SIGTERM` / `SIGHUP` cleanup were checked by hand on Linux only.
+  Phase 5 (Advanced Modular Filters): verified locally and in CI (Linux GCC/Clang with ASan+UBSan, Windows MSVC); merged in PRs #29, #30, #31 and #32. `play` and PNG export with `--mode sobel` and `--mode braille`, and `--dither floyd` on GIFs, were checked by hand on Linux only.
 - **Carry-over:**
   - `vcpkg.json`: the `ffmpeg` features (`avcodec`, `avformat`, `swscale`, `zlib`, `gpl`, `x264`) are verified on Windows CI. The `gui` feature names (`sdl3-binding`, `sdl3-renderer-binding`) are still unverified; confirm them in Phase 6.
   - vcpkg builds FFmpeg with `--disable-autodetect`, so every optional library needs its vcpkg feature (`zlib` is required for PNG). `webp` is not enabled, so WebP is unreadable on Windows; decide before v1.0 (SPEC 1.2 lists WebP). Linux CI uses Ubuntu's FFmpeg 6.1, Windows CI vcpkg's FFmpeg 9.x (9.0.2 or 9.1, following the runner image because `vcpkg.json` has no `builtin-baseline`): use only non-deprecated FFmpeg API.
@@ -147,6 +148,9 @@ After coding and test runs for a phase are complete, present a concise **Self-Au
   - AVI MPEG-4 with B-frames can report end of stream for a seek very close to the end.
   - swscale returns wrong colors when a source 2 or 4 pixels wide is reduced to 1 pixel (`SWS_ACCURATE_RND` does not change it); tests use sources 8 pixels or wider.
   - The 64 MP source pixel cap (`kMaxSourcePixels`) is enforced in `MediaReader` but has no test, since it needs a ~200 MB image.
+  - `quantize_plane` (`src/core/convert.cpp`) keeps the Floyd-Steinberg error rows on the stack: a frame of about 33 KiB (GCC `-O3`), zeroed on every `convert()` call in every dither mode, `none` included. A thread that calls `convert()` (such as the Phase 6 GUI worker) needs a stack with room for it; do not shrink it below the platform default.
+  - Conversion speed with dithering was not measured; measure it in the Phase 7 profiling.
+  - `--dither floyd` noise shimmers in video, because each frame is dithered on its own (SPEC 4.3): in a synthetic test 13-46% of cells or dots changed between frames, under 1% with `bayer`. Accepted.
 
 ---
 

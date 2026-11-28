@@ -24,6 +24,7 @@ vglyph convert photo.jpg -o photo.png --font-size 24
 vglyph convert clip.mp4  -o ascii.mp4 --mode halfblock --crf 18
 vglyph convert anim.gif  -o ascii.gif --font /path/to/mono.ttf
 vglyph play    clip.mp4  --loop
+vglyph play    clip.mp4  --mode braille
 vglyph info    clip.mp4
 ```
 
@@ -33,6 +34,7 @@ vglyph info    clip.mp4
   - `.png`, `.gif` and `.mp4` are drawn with the embedded JetBrains Mono, or a TrueType font given with `--font`, at `--font-size` (8..64, default 16). `--crf` sets MP4 quality. The file is written to `<output>.vglyph-tmp` first and renamed when complete, so a failed or interrupted export leaves an existing output untouched.
 - `play` draws photos, GIFs and videos in the terminal, paced by the frames' timestamps. `Space` pauses, `l` toggles looping, `q` or `Esc` quits; resizing the terminal refits the picture. It needs an interactive terminal. Audio is not played.
 - `info` prints `key: value` lines of the file's metadata.
+- `--mode` (`convert`, `play`) picks how cells are drawn: `ascii` (the default, a brightness ramp set by `--charset`), `halfblock` (two pixels stacked per cell with `▀`), `braille` (2x4 dots per cell) or `sobel` (the ramp, with edges drawn as `|`, `-`, `/` and `\`). `halfblock` and `braille` do not use `--charset`.
 - `--dither bayer|floyd` (`convert`, `play`) dithers wherever brightness picks a glyph or a dot: the `ascii` and `sobel` ramps, `braille` dots and `halfblock` with `--color mono`. In video, `floyd` noise can shimmer; `bayer` stays stable.
 
 Run `vglyph --help` for every option. Exit codes: `0` success, `1` runtime error, `2` bad usage (including `--frame` past the end), `130` interrupted.
