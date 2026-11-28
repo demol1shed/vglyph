@@ -56,22 +56,32 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: ilammy/msvc-dev-cmd@v1
-      # FFmpeg comes from the runner's vcpkg through the `media` manifest
-      # feature; built packages are cached, so only the first run after a change
-      # to vcpkg.json or to the runner image is slow.
+      # FFmpeg comes from vcpkg through the `media` manifest feature, at the
+      # versions that `builtin-baseline` in vcpkg.json pins. Built packages are
+      # cached, so only the first run after a change to vcpkg.json or to the
+      # runner image is slow.
       - name: Prepare vcpkg binary cache
         id: vcpkg
         run: |
           New-Item -ItemType Directory -Force -Path $env:VCPKG_DEFAULT_BINARY_CACHE
           "image=$env:ImageVersion" >> $env:GITHUB_OUTPUT
-      # The runner image brings its own vcpkg ports, so a new image can need new
-      # packages. A cache is never saved again under a key that already hit, so
-      # the image is part of the key; restore-keys brings back what still matches.
+      # A new runner image can bring a new compiler, which changes vcpkg's
+      # package hashes. A cache is never saved again under a key that already hit,
+      # so the image is part of the key; restore-keys brings back what still matches.
       - uses: actions/cache@v4
         with:
           path: ${{ github.workspace }}\vcpkg-cache
           key: vcpkg-${{ runner.os }}-${{ hashFiles('vcpkg.json') }}-${{ steps.vcpkg.outputs.image }}
           restore-keys: vcpkg-${{ runner.os }}-${{ hashFiles('vcpkg.json') }}
+      # The runner's vcpkg clone can be older or newer than the baseline, and
+      # vcpkg reads the version database from the checked-out files, so check the
+      # baseline out. The preinstalled vcpkg.exe stays as it is.
+      - name: Check out the vcpkg baseline
+        run: |
+          $baseline = (Get-Content vcpkg.json -Raw | ConvertFrom-Json).'builtin-baseline'
+          git -C $env:VCPKG_INSTALLATION_ROOT fetch --quiet origin $baseline
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          git -C $env:VCPKG_INSTALLATION_ROOT checkout --quiet --detach $baseline
       - name: Configure
         run: >
           cmake -B build -G Ninja
