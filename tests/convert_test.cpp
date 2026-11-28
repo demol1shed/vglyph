@@ -1,6 +1,10 @@
+#include <array>
+#include <bit>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <initializer_list>
+#include <string>
 #include <vector>
 
 #include "test_framework.hpp"
@@ -10,6 +14,7 @@ using vglyph::AsciiFrame;
 using vglyph::Cell;
 using vglyph::ColorMode;
 using vglyph::ConvertConfig;
+using vglyph::DitherMode;
 using vglyph::ErrorCode;
 using vglyph::RenderMode;
 using vglyph::Rgb;
@@ -160,6 +165,25 @@ Bytes two_dot_plane() {
 Cell braille_cell(const Bytes& rgb, const ConvertConfig& c) {
     const AsciiFrame out = converted(rgb, 8, 4, c);
     return out.cells.empty() ? Cell{} : out.cells[0];
+}
+
+// An Ascii config that dithers onto `charset`.
+ConvertConfig dither_config(DitherMode dither, std::uint32_t cols, const char32_t* charset) {
+    ConvertConfig c;
+    c.target_cols = cols;
+    c.charset = charset;
+    c.dither_mode = dither;
+    return c;
+}
+
+// Raised dots of a Braille frame.
+std::size_t raised_dots(const AsciiFrame& frame) {
+    std::size_t dots = 0;
+    for (const Cell& cell : frame.cells) {
+        dots += static_cast<std::size_t>(
+            std::popcount(static_cast<unsigned>(cell.codepoint - kBraille)));
+    }
+    return dots;
 }
 
 }  // namespace
@@ -602,6 +626,181 @@ VGLYPH_TEST(output_glyphs_of_braille_is_only_a_space) {
     ConvertConfig c;
     c.render_mode = RenderMode::Braille;
     VGLYPH_CHECK(vglyph::output_glyphs(c) == U" ");
+}
+
+VGLYPH_TEST(bayer_lights_the_highest_thresholds_first) {
+    // Gray 64 (Y' = 0.251) reaches level 1 of 2 only where M is 12..15.
+    const AsciiFrame out = converted(solid(8, 8, Rgb{64, 64, 64}), 8, 8,
+                                     dither_config(DitherMode::Bayer4x4, 8, U" #"));
+    const std::u32string two_rows_of_the_pattern = U"        # # # # ";
+    VGLYPH_CHECK(glyphs_of(out) == two_rows_of_the_pattern + two_rows_of_the_pattern +
+                                       two_rows_of_the_pattern + two_rows_of_the_pattern);
+    // Gray 76 also reaches M = 11, only because of the 0.5 added to every threshold.
+    const AsciiFrame lighter = converted(solid(4, 4, Rgb{76, 76, 76}), 4, 4,
+                                         dither_config(DitherMode::Bayer4x4, 4, U" #"));
+    VGLYPH_CHECK(glyphs_of(lighter) == U"    # #  #  # # ");
+}
+
+VGLYPH_TEST(bayer_scales_the_thresholds_to_the_ramp_length) {
+    // Y' * 3 = 0.753 reaches level 1 where M is 4..15, so the mean level stays Y'.
+    const AsciiFrame out = converted(solid(4, 4, Rgb{64, 64, 64}), 4, 4,
+                                     dither_config(DitherMode::Bayer4x4, 4, U"abcd"));
+    VGLYPH_CHECK(glyphs_of(out) == U"ababbbbbababbbbb");
+}
+
+VGLYPH_TEST(bayer_colors_braille_cells_from_the_dithered_dots) {
+    ConvertConfig c = braille_config(ColorMode::TrueColorFg);
+    c.dither_mode = DitherMode::Bayer4x4;
+    Bytes rgb = solid(8, 4, Rgb{64, 64, 64});
+    set_pixel(rgb, 8, 0, 1, Rgb{66, 66, 66});  // the two dots the first cell raises
+    set_pixel(rgb, 8, 0, 3, Rgb{66, 66, 66});
+    const AsciiFrame out = converted(rgb, 8, 4, c);
+    VGLYPH_CHECK(glyphs_of(out) == std::u32string(4, kBraille + 0x42));
+    VGLYPH_CHECK(out.cells.size() == 4 && same(out.cells[0].fg, Rgb{66, 66, 66}));
+    VGLYPH_CHECK(out.cells.size() == 4 && same(out.cells[1].fg, Rgb{64, 64, 64}));
+}
+
+VGLYPH_TEST(bayer_dithers_mono_half_blocks_by_pixel_row) {
+    ConvertConfig c = config4();
+    c.render_mode = RenderMode::HalfBlock;
+    c.color_mode = ColorMode::Mono;
+    c.dither_mode = DitherMode::Bayer4x4;
+    c.bg_color = Rgb{1, 2, 3};
+    // Gray 128 lights M = 8..15: a checkerboard over the 4x4 sampling plane.
+    const AsciiFrame out = converted(solid(4, 4, Rgb{128, 128, 128}), 4, 4, c);
+    VGLYPH_CHECK(out.rows == 2 && out.cells.size() == 8);
+    const Rgb white{255, 255, 255};
+    for (std::size_t i = 0; i < out.cells.size(); ++i) {
+        const bool odd_column = i % 2 == 1;
+        VGLYPH_CHECK(out.cells[i].codepoint == kHalfBlock);
+        VGLYPH_CHECK(same(out.cells[i].fg, odd_column ? white : c.bg_color));
+        VGLYPH_CHECK(same(out.cells[i].bg, odd_column ? c.bg_color : white));
+    }
+}
+
+VGLYPH_TEST(floyd_steinberg_pushes_the_error_to_the_right) {
+    // v = 0.502, 0.284, 0.626, 0.338
+    const AsciiFrame out = converted(solid(4, 1, Rgb{128, 128, 128}), 4, 1,
+                                     dither_config(DitherMode::FloydSteinberg, 4, U" #"));
+    VGLYPH_CHECK(glyphs_of(out) == U"# # ");
+}
+
+VGLYPH_TEST(floyd_steinberg_diffuses_with_the_spec_weights) {
+    // Grays found by a script and checked against the error trace: swapping weights,
+    // keeping a share that leaves the plane or reusing an old error row changes a glyph.
+    //   v = 0.439 0.600 0.609 0.551 / 0.533 0.472 0.791 0.528 / 0.695 0.416 0.434 0.061
+    constexpr std::array<std::uint8_t, 12> kGrays{112, 104, 200, 184, 120, 216,
+                                                  208, 200, 192, 120, 96,  8};
+    const Bytes rgb = gray_plane(
+        4, 3, [&](std::uint32_t x, std::uint32_t y) { return kGrays[y * 4 + x]; });
+    const AsciiFrame out =
+        converted(rgb, 4, 3, dither_config(DitherMode::FloydSteinberg, 4, U" #"));
+    VGLYPH_CHECK(glyphs_of(out) == U" ###" U"# ##" U"#   ");
+}
+
+VGLYPH_TEST(floyd_steinberg_keeps_the_mean_level_on_a_longer_ramp) {
+    const AsciiFrame out = converted(solid(32, 32, Rgb{64, 64, 64}), 32, 32,
+                                     dither_config(DitherMode::FloydSteinberg, 32, U"abcd"));
+    double sum = 0.0;
+    for (const Cell& cell : out.cells) {
+        sum += static_cast<double>(cell.codepoint - U'a') / 3.0;
+    }
+    VGLYPH_CHECK(out.cells.size() == 1024);
+    VGLYPH_CHECK(std::abs(sum / 1024.0 - 64.0 / 255.0) < 0.01);
+}
+
+VGLYPH_TEST(floyd_steinberg_starts_every_frame_without_error) {
+    ConvertConfig c = braille_config(ColorMode::Mono);
+    c.target_cols = 32;
+    c.dither_mode = DitherMode::FloydSteinberg;
+    const Bytes mid = solid(64, 64, Rgb{128, 128, 128});
+    const AsciiFrame first = converted(mid, 64, 64, c);
+    // Half of the 4096 dots, within 2 percent.
+    VGLYPH_CHECK(raised_dots(first) > 1966 && raised_dots(first) < 2130);
+
+    AsciiFrame out;
+    VGLYPH_CHECK(run(solid(64, 64, Rgb{100, 100, 100}), 64, 64, c, out).ok());
+    VGLYPH_CHECK(run(mid, 64, 64, c, out).ok());
+    VGLYPH_CHECK(same(out, first));
+}
+
+VGLYPH_TEST(floyd_steinberg_handles_the_widest_planes) {
+    ConvertConfig c = braille_config(ColorMode::Mono);
+    c.target_cols = 2048;
+    c.dither_mode = DitherMode::FloydSteinberg;
+    const AsciiFrame braille = converted(solid(4096, 8, Rgb{128, 128, 128}), 4096, 8, c);
+    // Half of the 32768 dots, within 2 percent.
+    VGLYPH_CHECK(raised_dots(braille) > 15728 && raised_dots(braille) < 17040);
+
+    const AsciiFrame ascii = converted(solid(2048, 2, Rgb{128, 128, 128}), 2048, 2,
+                                       dither_config(DitherMode::FloydSteinberg, 2048, U" #"));
+    VGLYPH_CHECK(ascii.cells.size() == 4096);
+}
+
+VGLYPH_TEST(dithering_changes_ascii_glyphs_but_not_colors) {
+    const Bytes rgb = solid(8, 8, Rgb{90, 90, 90});
+    for (const ColorMode color : {ColorMode::Mono, ColorMode::Grayscale, ColorMode::TrueColorFg,
+                                  ColorMode::TrueColorFgBg}) {
+        ConvertConfig c = dither_config(DitherMode::None, 8, U" #");
+        c.color_mode = color;
+        const AsciiFrame plain = converted(rgb, 8, 8, c);
+        for (const DitherMode dither : {DitherMode::Bayer4x4, DitherMode::FloydSteinberg}) {
+            c.dither_mode = dither;
+            const AsciiFrame out = converted(rgb, 8, 8, c);
+            VGLYPH_CHECK(glyphs_of(out) != glyphs_of(plain));
+            VGLYPH_CHECK(out.cells.size() == plain.cells.size());
+            for (std::size_t i = 0; i < out.cells.size() && i < plain.cells.size(); ++i) {
+                VGLYPH_CHECK(same(out.cells[i].fg, plain.cells[i].fg));
+                VGLYPH_CHECK(same(out.cells[i].bg, plain.cells[i].bg));
+            }
+        }
+    }
+}
+
+VGLYPH_TEST(dithering_leaves_colored_half_blocks_alone) {
+    const Bytes rgb = gray_plane(4, 4, [](std::uint32_t x, std::uint32_t y) {
+        return static_cast<std::uint8_t>(60 + x * 20 + y * 30);
+    });
+    for (const ColorMode color :
+         {ColorMode::Grayscale, ColorMode::TrueColorFg, ColorMode::TrueColorFgBg}) {
+        ConvertConfig c = config4();
+        c.render_mode = RenderMode::HalfBlock;
+        c.color_mode = color;
+        const AsciiFrame plain = converted(rgb, 4, 4, c);
+        for (const DitherMode dither : {DitherMode::Bayer4x4, DitherMode::FloydSteinberg}) {
+            c.dither_mode = dither;
+            VGLYPH_CHECK(same(converted(rgb, 4, 4, c), plain));
+        }
+    }
+}
+
+VGLYPH_TEST(sobel_dithers_every_cell_before_drawing_the_strokes) {
+    const Bytes rgb = gray_plane(8, 4, [](std::uint32_t x, std::uint32_t) {
+        return static_cast<std::uint8_t>(x < 4 ? 64 : 192);
+    });
+    ConvertConfig c = sobel_config(8);
+    const AsciiFrame plain = converted(rgb, 8, 4, c);
+    c.dither_mode = DitherMode::FloydSteinberg;
+    const AsciiFrame sobel = converted(rgb, 8, 4, c);
+    c.render_mode = RenderMode::Ascii;
+    const AsciiFrame ascii = converted(rgb, 8, 4, c);
+    VGLYPH_CHECK(plain.cells.size() == 32 && sobel.cells.size() == 32 && ascii.cells.size() == 32);
+    if (plain.cells.size() != 32 || sobel.cells.size() != 32 || ascii.cells.size() != 32) {
+        return;
+    }
+    std::size_t changed = 0;
+    for (std::size_t i = 0; i < 32; ++i) {
+        const bool edge = i % 8 == 3 || i % 8 == 4;
+        if (edge) {
+            // Gradients come from the undithered luminance.
+            VGLYPH_CHECK(plain.cells[i].codepoint == U'|' && sobel.cells[i].codepoint == U'|');
+        } else {
+            // Edge cells diffused their error before they became strokes.
+            VGLYPH_CHECK(sobel.cells[i].codepoint == ascii.cells[i].codepoint);
+            changed += sobel.cells[i].codepoint != plain.cells[i].codepoint ? 1U : 0U;
+        }
+    }
+    VGLYPH_CHECK(changed > 0);
 }
 
 VGLYPH_TEST_MAIN()
