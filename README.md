@@ -64,7 +64,7 @@ CMake options:
 | `VGLYPH_BUILD_GUI` | `OFF` | Build the `vglyph-gui` executable. The headless CLI and core always build without GUI libraries. |
 | `VGLYPH_ENABLE_SANITIZERS` | `OFF` | Enable ASan + UBSan on GCC/Clang. |
 
-On Windows 11, configure with the vcpkg toolchain file (`-DCMAKE_TOOLCHAIN_FILE=$env:VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake`); dependencies come from `vcpkg.json`.
+On Windows 11, configure with the vcpkg toolchain file (`-DCMAKE_TOOLCHAIN_FILE=$env:VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake`); dependencies come from `vcpkg.json`. The local vcpkg checkout must contain the `builtin-baseline` commit and its versions (`git pull` in the vcpkg directory).
 
 ## Project layout
 
