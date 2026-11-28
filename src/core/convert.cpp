@@ -7,6 +7,7 @@
 #include <numbers>
 #include <string>
 #include <string_view>
+#include <utility>
 
 #include "braille.hpp"
 #include "checked_math.hpp"
@@ -83,18 +84,62 @@ constexpr char32_t kUpperHalfBlock = 0x2580;
     return Rgb{q(c.r), q(c.g), q(c.b)};
 }
 
+// Threshold map of Bayer4x4 (SPEC section 4.3).
+constexpr std::array<std::array<std::uint8_t, 4>, 4> kBayer{{
+    {0, 8, 2, 10},
+    {12, 4, 14, 6},
+    {3, 11, 1, 9},
+    {15, 7, 13, 5},
+}};
+
+// Widest sampling plane: Braille samples two pixels per grid column.
+constexpr std::size_t kMaxPlaneWidth = 2 * static_cast<std::size_t>(kMaxGridCols);
+
 // Walks the w x h sampling plane top to bottom, each row left to right, and calls
-// emit(px, x, y, idx) with the level of every pixel among `levels` (SPEC section 4.3).
+// emit(px, x, y, idx) with the level of every pixel among `levels` (>= 2), dithered
+// as configured (SPEC section 4.3). w must not exceed kMaxPlaneWidth.
 template <typename Emit>
 void quantize_plane(const std::uint8_t* rgb, std::size_t w, std::size_t h, std::size_t levels,
                     const ConvertConfig& config, const Lut& lut, Emit&& emit) noexcept {
     const float levels_f = static_cast<float>(levels);
+    const float top = static_cast<float>(levels - 1);  // the highest level
+    // Floyd-Steinberg error of this row and the next, zero at the start of every frame.
+    // Column x lives at x + 1, so shares that leave the plane land in a padding slot
+    // (or in a row that is never walked) and are never read. On the stack: about 32 KiB.
+    std::array<std::array<float, kMaxPlaneWidth + 2>, 2> error_rows{};
+    float* current = error_rows[0].data();
+    float* next = error_rows[1].data();
     const std::uint8_t* px = rgb;
     for (std::size_t y = 0; y < h; ++y) {
         for (std::size_t x = 0; x < w; ++x, px += 3) {
             const float luma = luminance(lut, px, config.invert);
-            emit(px, x, y, std::min(levels - 1, static_cast<std::size_t>(luma * levels_f)));
+            std::size_t idx = 0;
+            switch (config.dither_mode) {
+                case DitherMode::None:
+                    idx = std::min(levels - 1, static_cast<std::size_t>(luma * levels_f));
+                    break;
+                case DitherMode::Bayer4x4: {
+                    const float b = (static_cast<float>(kBayer[y % 4][x % 4]) + 0.5f) / 16.0f;
+                    idx = std::min(levels - 1, static_cast<std::size_t>(luma * top + b));
+                    break;
+                }
+                case DitherMode::FloydSteinberg: {
+                    const float v = luma + current[x + 1];
+                    // Clamped as a float: converting a negative value to size_t is undefined.
+                    const float level = std::clamp(std::round(v * top), 0.0f, top);
+                    idx = static_cast<std::size_t>(level);
+                    const float error = v - level / top;
+                    current[x + 2] += error * (7.0f / 16.0f);
+                    next[x] += error * (3.0f / 16.0f);
+                    next[x + 1] += error * (5.0f / 16.0f);
+                    next[x + 2] += error * (1.0f / 16.0f);
+                    break;
+                }
+            }
+            emit(px, x, y, idx);
         }
+        std::swap(current, next);
+        std::fill_n(next, w + 2, 0.0f);
     }
 }
 

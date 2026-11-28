@@ -20,7 +20,7 @@ inline constexpr std::uint64_t kMaxSourcePixels = 67'108'864;  // 64 megapixels
 
 enum class RenderMode { Ascii, HalfBlock, SobelAscii, Braille };
 enum class ColorMode { Mono, Grayscale, TrueColorFg, TrueColorFgBg };
-enum class DitherMode { None };
+enum class DitherMode { None, Bayer4x4, FloydSteinberg };
 
 struct ConvertConfig {
     std::uint32_t target_cols = 100;  // 4..2048
