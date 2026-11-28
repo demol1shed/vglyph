@@ -83,32 +83,51 @@ constexpr char32_t kUpperHalfBlock = 0x2580;
     return Rgb{q(c.r), q(c.g), q(c.b)};
 }
 
-void fill_ascii(const std::uint8_t* rgb, const ConvertConfig& config, const Lut& lut,
-                AsciiFrame& out) noexcept {
-    const std::size_t levels = config.charset.size();
+// Walks the w x h sampling plane top to bottom, each row left to right, and calls
+// emit(px, x, y, idx) with the level of every pixel among `levels` (SPEC section 4.3).
+template <typename Emit>
+void quantize_plane(const std::uint8_t* rgb, std::size_t w, std::size_t h, std::size_t levels,
+                    const ConvertConfig& config, const Lut& lut, Emit&& emit) noexcept {
     const float levels_f = static_cast<float>(levels);
-    Cell* cell = out.cells.data();
-    for (std::size_t i = 0, n = out.cells.size(); i < n; ++i, rgb += 3, ++cell) {
-        const float y = luminance(lut, rgb, config.invert);
-        const std::size_t idx = std::min(levels - 1, static_cast<std::size_t>(y * levels_f));
-        cell->codepoint = config.charset[idx];
-        cell->bg = config.bg_color;
-        switch (config.color_mode) {
-            case ColorMode::Mono:
-                cell->fg = kWhite;
-                break;
-            case ColorMode::Grayscale:
-                cell->fg = gray(y);
-                break;
-            case ColorMode::TrueColorFg:
-                cell->fg = true_color(lut, rgb);
-                break;
-            case ColorMode::TrueColorFgBg:
-                cell->fg = true_color(lut, rgb);
-                cell->bg = quarter(cell->fg);
-                break;
+    const std::uint8_t* px = rgb;
+    for (std::size_t y = 0; y < h; ++y) {
+        for (std::size_t x = 0; x < w; ++x, px += 3) {
+            const float luma = luminance(lut, px, config.invert);
+            emit(px, x, y, std::min(levels - 1, static_cast<std::size_t>(luma * levels_f)));
         }
     }
+}
+
+// Colors of one Ascii cell, taken from its pixel.
+void color_ascii_cell(const std::uint8_t* px, const ConvertConfig& config, const Lut& lut,
+                      Cell& cell) noexcept {
+    cell.bg = config.bg_color;
+    switch (config.color_mode) {
+        case ColorMode::Mono:
+            cell.fg = kWhite;
+            break;
+        case ColorMode::Grayscale:
+            cell.fg = gray(luminance(lut, px, config.invert));
+            break;
+        case ColorMode::TrueColorFg:
+            cell.fg = true_color(lut, px);
+            break;
+        case ColorMode::TrueColorFgBg:
+            cell.fg = true_color(lut, px);
+            cell.bg = quarter(cell.fg);
+            break;
+    }
+}
+
+void fill_ascii(const std::uint8_t* rgb, const ConvertConfig& config, const Lut& lut,
+                AsciiFrame& out) noexcept {
+    const std::size_t cols = out.cols;
+    quantize_plane(rgb, cols, out.rows, config.charset.size(), config, lut,
+                   [&](const std::uint8_t* px, std::size_t x, std::size_t y, std::size_t idx) {
+                       Cell& cell = out.cells[y * cols + x];
+                       cell.codepoint = config.charset[idx];
+                       color_ascii_cell(px, config, lut, cell);
+                   });
 }
 
 // Edge strokes of SobelAscii (SPEC section 4.3).
@@ -165,23 +184,33 @@ void fill_sobel(const std::uint8_t* rgb, const ConvertConfig& config, const Lut&
     }
 }
 
-// Color of one half-block pixel: `fg` takes the top pixel and `bg` the bottom one.
+// Mono halves are two-level quantized pixels: even plane rows are the top halves.
+void fill_half_block_mono(const std::uint8_t* rgb, const ConvertConfig& config, const Lut& lut,
+                          AsciiFrame& out) noexcept {
+    const std::size_t cols = out.cols;
+    quantize_plane(rgb, cols, static_cast<std::size_t>(out.rows) * 2, 2, config, lut,
+                   [&](const std::uint8_t*, std::size_t x, std::size_t y, std::size_t idx) {
+                       Cell& cell = out.cells[(y / 2) * cols + x];
+                       cell.codepoint = kUpperHalfBlock;
+                       (y % 2 == 0 ? cell.fg : cell.bg) = idx == 1 ? kWhite : config.bg_color;
+                   });
+}
+
+// Color of one half-block pixel in the color modes that are not Mono.
 [[nodiscard]] Rgb half_color(const std::uint8_t* px, const ConvertConfig& config,
                              const Lut& lut) noexcept {
-    switch (config.color_mode) {
-        case ColorMode::Mono:
-            return luminance(lut, px, config.invert) >= 0.5f ? kWhite : config.bg_color;
-        case ColorMode::Grayscale:
-            return gray(luminance(lut, px, config.invert));
-        case ColorMode::TrueColorFg:
-        case ColorMode::TrueColorFgBg:
-            return true_color(lut, px);
+    if (config.color_mode == ColorMode::Grayscale) {
+        return gray(luminance(lut, px, config.invert));
     }
-    return config.bg_color;  // unreachable for valid enum values
+    return true_color(lut, px);
 }
 
 void fill_half_block(const std::uint8_t* rgb, const ConvertConfig& config, const Lut& lut,
                      AsciiFrame& out) noexcept {
+    if (config.color_mode == ColorMode::Mono) {
+        fill_half_block_mono(rgb, config, lut, out);
+        return;
+    }
     const std::size_t row_bytes = static_cast<std::size_t>(out.cols) * 3;
     Cell* cell = out.cells.data();
     for (std::uint32_t row = 0; row < out.rows; ++row) {
@@ -244,15 +273,13 @@ void fill_braille(const std::uint8_t* rgb, const ConvertConfig& config, const Lu
     for (Cell& cell : out.cells) {
         cell.codepoint = kBrailleBlank;
     }
-    const std::uint8_t* px = rgb;
-    for (std::size_t y = 0; y < height; ++y) {
-        for (std::size_t x = 0; x < width; ++x, px += 3) {
-            if (luminance(lut, px, config.invert) >= 0.5f) {
-                out.cells[(y / 4) * cols + x / 2].codepoint |=
-                    static_cast<char32_t>(kBrailleDotBit[y % 4][x % 2]);
-            }
-        }
-    }
+    quantize_plane(rgb, width, height, 2, config, lut,
+                   [&](const std::uint8_t*, std::size_t x, std::size_t y, std::size_t idx) {
+                       if (idx == 1) {
+                           out.cells[(y / 4) * cols + x / 2].codepoint |=
+                               static_cast<char32_t>(kBrailleDotBit[y % 4][x % 2]);
+                       }
+                   });
     const std::size_t stride = width * 3;
     Cell* cell = out.cells.data();
     for (std::size_t row = 0; row < out.rows; ++row) {
