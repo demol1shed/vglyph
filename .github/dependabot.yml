@@ -1,0 +1,17 @@
+version: 2
+updates:
+  # Moves `builtin-baseline` in vcpkg.json; every bump rebuilds FFmpeg on Windows CI.
+  - package-ecosystem: vcpkg
+    directory: /
+    schedule:
+      interval: monthly
+    commit-message:
+      prefix: build
+      include: scope
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    commit-message:
+      prefix: ci
+      include: scope
