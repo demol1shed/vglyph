@@ -10,36 +10,36 @@
 ## 1. Project Overview, Goals, and Non-Goals
 
 ### 1.1 Overview
-`vglyph` is a fast, minimal, cross-platform ASCII art converter and player for photos, animated GIFs, and videos. It provides a shared zero-UI C++20 engine (`vglyph-core`), a terminal-native CLI (`vglyph`) capable of TrueColor playback and file export, and a lightweight GPU-accelerated desktop GUI (`vglyph-gui`) built on SDL3 and Dear ImGui.
+`vglyph` is a fast, minimal, cross-platform ASCII art converter and player for photos, animated GIFs, and videos. It provides a shared zero-UI C++20 engine (`vglyph-core`) and a terminal-native CLI (`vglyph`) capable of TrueColor playback and file export.
 
 ### 1.2 Core Goals
 - **Unified Media Ingestion:** Decode still images (PNG, JPEG, WebP, BMP), animated GIFs, and videos (MP4, MKV, WebM, MOV, AVI) through a single FFmpeg (`libav*`) pipeline.
 - **High-Fidelity Rendering:** Support classic ASCII luminance ramps, Unicode Half-Block (`▀`/`▄`) double-vertical-resolution rendering, and 24-bit TrueColor foreground/background mapping, with a clean extension seam for Sobel edge detection, Braille (`2x4`), and dithering.
 - **Flexible Export:** Export rendered output both as text/terminal streams (`.txt`, `.ans`) and as rasterized visual media (`.png`, `.gif`, `.mp4`) using an embedded monospace font or a user-supplied `.ttf`.
 - **Lean Engineering:** No C++ exceptions, no RTTI, strict RAII around C APIs, bounded streaming memory usage, and zero heavy framework bloat.
-- **Native Cross-Platform Parity:** First-class support for both Linux terminals/desktops and Windows 11 (Windows Terminal + Win32 desktop).
+- **Native Cross-Platform Parity:** First-class support for both Linux terminals and Windows 11 (Windows Terminal).
 
 ### 1.3 Non-Goals (Explicitly Out of Scope for v1.0)
 - **Audio Playback and Audio Muxing:** v1.0 is video/visual-only. Audio streams are skipped during decoding while preserving stream index metadata hooks for future passthrough and A/V sync.
 - **Live Camera / Screen Capture:** No webcam (`v4l2`/`DirectShow`) or desktop capture ingestion in v1.0.
 - **Network / URL Streaming:** Local filesystem inputs only; no HTTP/RTSP/HLS ingestion.
 - **Plugin / Scripting API:** No Lua/Python scripting or dynamic plugin loader.
-- **GPU Compute Shaders:** ASCII mapping runs on CPU in `vglyph-core` so CLI and GUI produce bit-identical output.
+- **Desktop GUI:** v1.0 ships the CLI only. A desktop front end (SDL3 + Dear ImGui) was planned as Phase 6 and dropped on 2026-12-04.
+- **GPU Compute Shaders:** ASCII mapping runs on CPU in `vglyph-core` so every front end produces bit-identical output.
 
 ---
 
 ## 2. High-Level Architecture and Module Boundaries
 
 ### 2.1 Binary & Library Topology
-The workspace compiles into one static library and two independent executables:
+The workspace compiles into one static library and one executable:
 
 | Target | Type | Responsibilities | Allowed Dependencies |
 | :--- | :--- | :--- | :--- |
 | **`vglyph-core`** | Static Library | Data models, conversion pipeline, filters, FFmpeg reader/exporter, `stb_truetype` rasterizer, `.txt`/`.ans` serializer | C++20 STL, FFmpeg (`libavformat`, `libavcodec`, `libswscale`, `libavutil`), `stb_truetype`, embedded OFL `.ttf` |
 | **`vglyph`** | Executable (CLI) | Argument parsing, `convert` / `play` / `info` commands, terminal playback loop, OS console RAII adapter | `vglyph-core`, minimal OS console APIs (`termios`/signals on Linux; Win32 Console API on Windows 11) |
-| **`vglyph-gui`** | Executable (GUI) | Desktop window, live preview texture, parameter controls, timeline scrubbing, drag-and-drop, non-blocking export | `vglyph-core`, `SDL3`, `Dear ImGui` |
 
-**Hard Boundary Rule:** `vglyph-core` MUST have zero knowledge of terminals, windows, SDL3, Dear ImGui, or OS-specific headers. Building with `-DVGLYPH_BUILD_GUI=OFF` MUST succeed on headless Linux with no GUI libraries installed.
+**Hard Boundary Rule:** `vglyph-core` MUST have zero knowledge of terminals, windows, or OS-specific headers. The whole project MUST build on headless Linux with no GUI or display libraries installed.
 
 ### 2.2 Proposed Repository Layout
 - `CMakeLists.txt`, `CMakePresets.json`, `vcpkg.json`
@@ -51,7 +51,6 @@ The workspace compiles into one static library and two independent executables:
 - `src/media/` — FFmpeg RAII wrappers, `MediaReader`, `MediaExporter` (`.png`, `.gif`, `.mp4`)
 - `src/render/` — Text/ANSI serializer, `stb_truetype` glyph atlas & RGBA rasterizer
 - `src/cli/` — CLI parser, commands, terminal player, `platform_posix.cpp` / `platform_win32.cpp`
-- `src/gui/` — `SDL3` + `Dear ImGui` application, background worker thread, viewport & inspector panels
 - `tests/` — `test_framework.hpp` and unit/integration test suites
 
 ---
@@ -198,7 +197,7 @@ If `invert == true`, luminance becomes $Y' = 1 - Y$.
 - Convert packet/frame `pts` and `duration` from stream `time_base` to microseconds using `av_rescale_q`.
 - If a frame lacks a valid duration (common in some MP4/WebM files), fall back to the delta between consecutive PTS values or `1 / avg_fps`; for single-frame images, `pts_us = 0`, `duration_us = 0`.
 - For animated GIFs with zero-delay frames (legacy GIF quirk), clamp delays of 10ms or less to a sensible default (`100ms` / 10 FPS), exactly as browsers do (FFmpeg itself only replaces a 0cs delay, so the reader clamps the rest and builds the GIF timeline from the clamped delays).
-- `seek_us(int64_t target_us)` performs keyframe seek (`av_seek_frame` with `AVSEEK_FLAG_BACKWARD`), flushes codec buffers (`avcodec_flush_buffers`), and decodes forward cleanly to the requested timestamp for GUI scrubbing. The demuxer's seek is used only if the first frame decoded after it is a keyframe at or before the target; otherwise (as with MPEG-TS, and some targets in files with B-frames) the file is reopened and decoded forward from the start.
+- `seek_us(int64_t target_us)` performs keyframe seek (`av_seek_frame` with `AVSEEK_FLAG_BACKWARD`), flushes codec buffers (`avcodec_flush_buffers`), and decodes forward cleanly to the requested timestamp. The demuxer's seek is used only if the first frame decoded after it is a keyframe at or before the target; otherwise (as with MPEG-TS, and some targets in files with B-frames) the file is reopened and decoded forward from the start.
 
 ### 5.3 Input Safety Limits
 To prevent memory exhaustion and integer overflow on malformed or adversarial inputs:
@@ -294,26 +293,9 @@ A flag given for an output format outside its scope (including `--frame` with `.
 
 ---
 
-## 9. Desktop GUI Specification (`vglyph-gui`)
+## 9. Error Handling, Resource Safety, and Performance Targets
 
-Built with **`SDL3`** (`SDL_Renderer`, hardware-accelerated 2D texture presentation) and **`Dear ImGui`** (dockable/clean dark studio layout).
-
-### 9.1 Window Layout
-- **Center Viewport:** Zoomable/pannable live preview rendered to a streaming `SDL_Texture` backed by `vglyph-core`'s `stb_truetype` RGBA rasterizer (ensuring WYSIWYG parity between preview and `.png`/`.gif`/`.mp4` export). Supports drag-and-drop file loading (`SDL_EVENT_DROP_FILE`).
-- **Right Inspector Panel:** Live controls bound directly to `ConvertConfig` (width slider, mode/color selectors, preset & custom charset input, brightness/contrast/gamma sliders, invert toggle, font picker & font size).
-- **Bottom Transport Bar (GIF/Video):** Play/Pause button, timeline scrubber (triggers `seek_us`), current/total timestamp readout, loop toggle, and playback FPS indicator.
-- **Top Menu / Action Bar:** Open File (`SDL_ShowOpenFileDialog`), Export dialog (`.txt`, `.ans`, `.png`, `.gif`, `.mp4`), and quick Copy-as-Text action.
-
-### 9.2 Threading & Responsiveness
-- **Main Thread:** Exclusively handles SDL3 event loop, ImGui UI rendering, and uploading the latest completed RGBA frame to `SDL_Texture`. Never runs FFmpeg decoding or exporting.
-- **Playback Worker Thread:** Runs `MediaReader` + `Converter` + `Rasterizer`, communicating via lock-free/mutex-protected double-buffered frame swap and atomic config version counter. Parameter changes while paused immediately re-render the current frame.
-- **Export Worker Thread:** Runs full-file conversion/encoding asynchronously with an atomic progress fraction (`0.0..1.0`) and cancellation flag (`ErrorCode::Cancelled`), keeping the UI responsive throughout long video exports.
-
----
-
-## 10. Error Handling, Resource Safety, and Performance Targets
-
-- **Deterministic Cleanup:** All FFmpeg contexts, frames, packets, `SwsContext`, file streams, console state, and SDL3 handles are owned exclusively by RAII wrappers.
+- **Deterministic Cleanup:** All FFmpeg contexts, frames, packets, `SwsContext`, file streams, and console state are owned exclusively by RAII wrappers.
 - **Zero-Allocation Hot Path:** After initial setup (or config/resolution change), converting, rasterizing, and flushing frames in a loop MUST perform zero heap allocations. This is why the converter writes into a caller-owned `AsciiFrame` (Section 3.2).
 - **Performance Targets (Reference Machine: Mid-range x86_64 Desktop CPU):**
   - **1080p video → 160-column ASCII + TrueColor:** $\ge 60\text{ FPS}$ end-to-end (decode + scale + map + rasterize/format).
@@ -322,25 +304,25 @@ Built with **`SDL3`** (`SDL_Renderer`, hardware-accelerated 2D texture presentat
 
 ---
 
-## 11. Test Matrix and Phased Implementation Roadmap
+## 10. Test Matrix and Phased Implementation Roadmap
 
-### 11.1 Test Strategy
+### 10.1 Test Strategy
 - **Framework:** Custom single-file `tests/test_framework.hpp` integrated with `CTest`. No external test frameworks.
 - **Determinism:** Unit tests construct synthetic gradients, checkerboards, and edge patterns directly in memory. Integration tests generate tiny synthetic PNG/GIF/MP4 files in a temporary directory via `MediaExporter`, then read them back via `MediaReader` (round-trip verification).
 - **CI Matrix:**
-  - Linux GCC & Clang: Debug (`ASan + UBSan + -fno-sanitize-recover=all + -Werror`) and Release, both with `VGLYPH_BUILD_GUI=OFF` and `ON`.
+  - Linux GCC & Clang: Debug (`ASan + UBSan + -fno-sanitize-recover=all + -Werror`) and Release.
   - Windows 11 MSVC: Debug and Release (`/W4 /WX`, Ninja + vcpkg).
   - CI starts in Phase 0 (GitHub Actions). Until Phase 2 the CI jobs run without vcpkg because FFmpeg is an optional `media` vcpkg feature; Phase 2 enables it together with a binary cache.
 
-### 11.2 Phased Roadmap
+### 10.2 Phased Roadmap
 
 | Phase | Scope & Deliverables | Exit Criteria |
 | :--- | :--- | :--- |
-| **Phase 0: Project Skeleton & Build Gate** | CMake + Ninja + `vcpkg.json`, `LICENSE` (GPLv3), `vglyph-core` / `vglyph` / `vglyph-gui` stub targets (`VGLYPH_BUILD_GUI` toggle), `tests/test_framework.hpp`, compiler flags & sanitizer wiring, GitHub Actions CI (Linux GCC/Clang, Windows MSVC) | Clean zero-warning build and passing smoke test on Linux (ASan/UBSan) and Windows 11 (MSVC), verified green in CI |
+| **Phase 0: Project Skeleton & Build Gate** | CMake + Ninja + `vcpkg.json`, `LICENSE` (GPLv3), `vglyph-core` / `vglyph` targets, `tests/test_framework.hpp`, compiler flags & sanitizer wiring, GitHub Actions CI (Linux GCC/Clang, Windows MSVC) | Clean zero-warning build and passing smoke test on Linux (ASan/UBSan) and Windows 11 (MSVC), verified green in CI |
 | **Phase 1: Error Model & Core Conversion Engine** | `Result`/`Status`, `Rgb`/`Cell`/`AsciiFrame`, `ConvertConfig`, aspect ratio sizing, gamma/contrast/brightness, BT.709 luminance, `Ascii` and `HalfBlock` mappers, all 4 color modes | 100% deterministic unit test pass on synthetic patterns, bounds/overflow tests, zero sanitizer findings |
 | **Phase 2: FFmpeg Media Reader (`MediaReader`)** | `libav*` RAII wrappers, photo/GIF/video ingestion, `libswscale` (`SWS_AREA`), VFR `pts_us`/`duration_us`, seeking, safety dimension caps, malformed-file error handling | Reads synthetic PNG, GIF, and MP4 streams cleanly; zero FFmpeg leaks under ASan/LSan |
 | **Phase 3: Text Serialization & `vglyph` CLI (`convert` + `play` + `info`)** | `.txt`/`.ans` serializer with run-length color deduplication, CLI parser, `platform_posix.cpp` & `platform_win32.cpp` RAII guards, DEC 2026 single-write PTS-paced terminal player | Smooth flicker-free playback on Linux and Windows Terminal; terminal cleanly restored on `Ctrl+C`; unit tests for ANSI compression & parser |
 | **Phase 4: Glyph Rasterizer & Visual/Video Export** | Vendored `stb_truetype.h`, embedded OFL `.ttf` font, glyph atlas cache, RGBA rasterizer, FFmpeg `.png`/`.gif`/`.mp4` (`libx264`, even-dimension alignment) exporters, CLI export flags | Round-trip export → decode tests pass for `.png`, `.gif`, and `.mp4` (including odd-dimension alignment); custom `.ttf` test passes |
 | **Phase 5: Advanced Modular Filters** | `SobelAscii` edge-aware mapper, `Braille` (`2x4`) mode, `Bayer4x4` and `FloydSteinberg` dithering integrated into core and CLI flags | Deterministic edge/pattern/dithering unit tests pass with zero hot-path allocations |
-| **Phase 6: Desktop GUI (`vglyph-gui`)** | `SDL3` + `Dear ImGui` shell, drag-and-drop + `SDL_ShowOpenFileDialog`, worker-threaded live preview & seek, inspector panel, non-blocking export dialog with progress & cancel | Smooth live preview on both Linux and Windows 11; clean shutdown with zero SDL3/worker race conditions |
-| **Phase 7: Packaging, Profiling & v1.0 Release** | CI/CD release artifacts (Linux + Windows 11), performance benchmark & memory audit against Section 10 targets, complete `README.md`, `THIRD_PARTY_LICENSES.md`, `CHANGELOG.md` | All CI checks green, 1080p playback meets performance & RAM targets, ready for `v1.0.0` tag |
+| **Phase 6: Desktop GUI** | Dropped on 2026-12-04: the desktop GUI is out of scope for v1.0 (see Section 1.3) | None; the phase number is kept so that earlier references stay valid |
+| **Phase 7: Packaging, Profiling & v1.0 Release** | CI/CD release artifacts (Linux + Windows 11), performance benchmark & memory audit against Section 9 targets, complete `README.md`, `THIRD_PARTY_LICENSES.md`, `CHANGELOG.md` | All CI checks green, 1080p playback meets performance & RAM targets, ready for `v1.0.0` tag |
