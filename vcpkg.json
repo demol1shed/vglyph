@@ -2,7 +2,7 @@
   "name": "vglyph",
   "version-string": "0.0.0",
   "license": "GPL-3.0-only",
-  "builtin-baseline": "ba33ef1a2fb3c6519e819cd767bb8fd1677f1323",
+  "builtin-baseline": "9eec002df1cd109f8f104cd966a763daf9751489",
   "features": {
     "media": {
       "description": "FFmpeg decoding and encoding (enabled from phase 2)",
@@ -10,7 +10,14 @@
         {
           "name": "ffmpeg",
           "default-features": false,
-          "features": ["avcodec", "avformat", "swscale", "zlib", "gpl", "x264"]
+          "features": [
+            "avcodec",
+            "avformat",
+            "swscale",
+            "zlib",
+            "gpl",
+            "x264"
+          ]
         }
       ]
     },
@@ -20,7 +27,10 @@
         "sdl3",
         {
           "name": "imgui",
-          "features": ["sdl3-binding", "sdl3-renderer-binding"]
+          "features": [
+            "sdl3-binding",
+            "sdl3-renderer-binding"
+          ]
         }
       ]
     }
