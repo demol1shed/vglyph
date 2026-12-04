@@ -1,7 +1,6 @@
 cmake_minimum_required(VERSION 3.25)
 project(vglyph VERSION 0.0.0 LANGUAGES CXX)
 
-option(VGLYPH_BUILD_GUI "Build the vglyph-gui desktop executable" OFF)
 option(VGLYPH_ENABLE_SANITIZERS "Enable ASan + UBSan (GCC/Clang only)" OFF)
 
 set(CMAKE_CXX_STANDARD 20)
@@ -96,12 +95,6 @@ target_link_libraries(vglyph PRIVATE vglyph-cli-impl vglyph-options)
 if(MSVC)
   # UTF-8 active code page: argv and file names arrive as UTF-8 on Windows.
   target_sources(vglyph PRIVATE src/cli/vglyph.manifest)
-endif()
-
-if(VGLYPH_BUILD_GUI)
-  # Phase 0 stub: SDL3 / Dear ImGui are linked in Phase 6.
-  add_executable(vglyph-gui src/gui/main.cpp)
-  target_link_libraries(vglyph-gui PRIVATE vglyph-core vglyph-options)
 endif()
 
 enable_testing()

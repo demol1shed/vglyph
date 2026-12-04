@@ -13,16 +13,6 @@
           "features": ["avcodec", "avformat", "swscale", "zlib", "gpl", "x264"]
         }
       ]
-    },
-    "gui": {
-      "description": "Desktop GUI (vglyph-gui)",
-      "dependencies": [
-        "sdl3",
-        {
-          "name": "imgui",
-          "features": ["sdl3-binding", "sdl3-renderer-binding"]
-        }
-      ]
     }
   }
 }
