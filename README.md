@@ -2,7 +2,7 @@
 
 A fast, minimal, cross-platform ASCII art converter and player for photos, animated GIFs, and videos.
 
-> **Status: pre-alpha.** The conversion engine, the FFmpeg media reader, the glyph rasterizer and the `vglyph` CLI (`convert` to `.txt`/`.ans`/`.png`/`.gif`/`.mp4`, `play`, `info`) work. The GUI is specified in [`SPEC.md`](SPEC.md) but not implemented yet.
+> **Status: pre-alpha.** The conversion engine, the FFmpeg media reader, the glyph rasterizer and the `vglyph` CLI (`convert` to `.txt`/`.ans`/`.png`/`.gif`/`.mp4`, `play`, `info`) work. A desktop GUI is not planned for v1.0 (see [`SPEC.md`](SPEC.md) section 1.3).
 
 ## Planned features
 
@@ -10,8 +10,7 @@ A fast, minimal, cross-platform ASCII art converter and player for photos, anima
 - **Rendering modes:** classic luminance ramps, Unicode half-blocks (`▀`) for double vertical resolution, Sobel edge-aware ASCII, Braille (`2x4` dots), Bayer and Floyd-Steinberg dithering, and 24-bit TrueColor foreground/background.
 - **Terminal playback:** flicker-free, PTS-paced playback with `vglyph play`.
 - **Export:** text and ANSI (`.txt`, `.ans`), and rasterized `.png`, `.gif`, `.mp4` using an embedded OFL monospace font or your own `.ttf`.
-- **Desktop GUI:** a lightweight SDL3 + Dear ImGui front end with live preview and non-blocking export.
-- **Lean engineering:** C++20 without exceptions or RTTI, RAII around every C API, bounded streaming memory, and bit-identical output between CLI and GUI.
+- **Lean engineering:** C++20 without exceptions or RTTI, RAII around every C API, bounded streaming memory, and a UI-free core library.
 
 Platforms: Linux (x86_64 / aarch64) and Windows 11 (x86_64). A TrueColor (24-bit) terminal is required for `vglyph play` and `.ans` output; there is no 256-color fallback.
 
@@ -43,14 +42,13 @@ Known limits: pass `--font` only fonts you trust, because the font parser (`stb_
 
 ## Building
 
-Requirements: a C++20 compiler (GCC, Clang, or MSVC), CMake 3.25+, Ninja, and FFmpeg development libraries (`libavformat`, `libavcodec`, `libswscale`, `libavutil`; found through `pkg-config` on Linux, `vcpkg` on Windows; MP4 export needs an FFmpeg built with `libx264`). SDL3 is not needed until Phase 6.
+Requirements: a C++20 compiler (GCC, Clang, or MSVC), CMake 3.25+, Ninja, and FFmpeg development libraries (`libavformat`, `libavcodec`, `libswscale`, `libavutil`; found through `pkg-config` on Linux, `vcpkg` on Windows; MP4 export needs an FFmpeg built with `libx264`).
 
 ```sh
-# Debug with AddressSanitizer + UndefinedBehaviorSanitizer, no GUI
+# Debug with AddressSanitizer + UndefinedBehaviorSanitizer
 cmake -B build-debug -G Ninja \
   -DCMAKE_BUILD_TYPE=Debug \
-  -DVGLYPH_ENABLE_SANITIZERS=ON \
-  -DVGLYPH_BUILD_GUI=OFF
+  -DVGLYPH_ENABLE_SANITIZERS=ON
 cmake --build build-debug
 ctest --test-dir build-debug --output-on-failure
 
@@ -61,7 +59,6 @@ CMake options:
 
 | Option | Default | Description |
 | :--- | :--- | :--- |
-| `VGLYPH_BUILD_GUI` | `OFF` | Build the `vglyph-gui` executable. The headless CLI and core always build without GUI libraries. |
 | `VGLYPH_ENABLE_SANITIZERS` | `OFF` | Enable ASan + UBSan on GCC/Clang. |
 
 On Windows 11, configure with the vcpkg toolchain file (`-DCMAKE_TOOLCHAIN_FILE=$env:VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake`); dependencies come from `vcpkg.json`. The local vcpkg checkout must contain the `builtin-baseline` commit and its versions (`git pull` in the vcpkg directory).
@@ -74,7 +71,6 @@ On Windows 11, configure with the vcpkg toolchain file (`-DCMAKE_TOOLCHAIN_FILE=
 | `src/render/` | `.txt` / `.ans` serialization, glyph atlas and RGBA rasterizer |
 | `src/media/` | FFmpeg-backed media reader and PNG/GIF/MP4 exporter |
 | `src/cli/` | `vglyph` command-line executable: parser, commands, terminal player, platform adapters |
-| `src/gui/` | `vglyph-gui` desktop executable (stub for now) |
 | `tests/` | Single-header test framework and CTest suites |
 | `assets/fonts/`, `third_party/` | Embedded font and vendored `stb_truetype.h` |
 
