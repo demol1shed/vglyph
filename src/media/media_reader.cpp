@@ -211,7 +211,7 @@ Status MediaReader::Impl::open(const std::filesystem::path& file) {
         }
         // shortcut: avg_fps and duration_us come from the container, so a GIF with
         // 10 ms delays reports 100 fps and a duration 10x too short; the real
-        // values need a scan of every frame, upgrade if the GUI shows them.
+        // values need a scan of every frame, upgrade if a front end shows them.
         if (fmt->duration != AV_NOPTS_VALUE && fmt->duration > 0) {
             info.duration_us = fmt->duration;
         }
