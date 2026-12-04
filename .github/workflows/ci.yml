@@ -68,7 +68,7 @@ jobs:
       # A new runner image can bring a new compiler, which changes vcpkg's
       # package hashes. A cache is never saved again under a key that already hit,
       # so the image is part of the key; restore-keys brings back what still matches.
-      - uses: actions/cache@v4
+      - uses: actions/cache@v6
         with:
           path: ${{ github.workspace }}\vcpkg-cache
           key: vcpkg-${{ runner.os }}-${{ hashFiles('vcpkg.json') }}-${{ steps.vcpkg.outputs.image }}
