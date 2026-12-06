@@ -38,7 +38,7 @@ vglyph info    clip.mp4
 
 Run `vglyph --help` for every option. Exit codes: `0` success, `1` runtime error, `2` bad usage (including `--frame` past the end), `130` interrupted.
 
-Known limits: pass `--font` only fonts you trust, because the font parser (`stb_truetype`) does not validate the offsets inside a font file and a crafted one can crash vglyph or make it read memory it should not. Interactive `play` has been run on Linux only; the Windows console code is compiled and smoke-tested in CI but not yet tried by hand. On Linux, arrow keys quit the player (they start with `Esc`). Interrupting an export has likewise been tried on Linux only. If an export is killed and leaves `<output>.vglyph-tmp` behind, delete it before exporting to the same file again.
+Known limits: pass `--font` only fonts you trust, because the font parser (`stb_truetype`) does not validate the offsets inside a font file and a crafted one can crash vglyph or make it read memory it should not. Interactive `play` has been run on Linux only; the Windows console code is compiled and smoke-tested in CI but not yet tried by hand. Interrupting an export has likewise been tried on Linux only. If an export is killed and leaves `<output>.vglyph-tmp` behind, delete it before exporting to the same file again.
 
 ## Building
 
