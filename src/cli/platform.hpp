@@ -65,8 +65,6 @@ public:
     // the time ran out or a key was ignored. It never waits longer than a
     // short internal cap, so a signal that lands just before the wait is still
     // noticed promptly; callers loop and re-check their own clock.
-    // shortcut: Esc quits, so arrow keys (which start with Esc) quit on POSIX
-    // too; upgrade by reading the rest of the escape sequence.
     [[nodiscard]] TerminalEvent wait(std::chrono::microseconds timeout);
 
 private:

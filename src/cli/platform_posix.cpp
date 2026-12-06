@@ -13,6 +13,7 @@
 #include <string>
 #include <utility>
 
+#include "keys.hpp"
 #include "platform.hpp"
 
 namespace vglyph::cli {
@@ -69,6 +70,8 @@ void on_winch(int) { g_resized = 1; }
 constexpr std::string_view kEnterScreen = "\x1b[?1049h\x1b[?25l";
 constexpr std::string_view kLeaveScreen = "\x1b[?2026l\x1b[0m\x1b[?25h\x1b[?1049l";
 constexpr std::chrono::microseconds kMaxWait{100'000};
+// How long the rest of an escape sequence may lag behind its first byte.
+constexpr std::chrono::microseconds kSequenceWait{25'000};
 
 // The signals the player takes over. SIGTSTP is ignored: a suspended player
 // would leave the terminal in alternate-screen mode.
@@ -96,6 +99,7 @@ struct Terminal::State {
     termios saved{};
     bool raw = false;     // `saved` holds the original attributes to restore
     bool screen = false;  // the alternate screen was entered
+    KeyDecoder keys;
     Hook hooks[4] = {{SIGINT, on_stop, {}, false},
                      {SIGTERM, on_stop, {}, false},
                      {SIGWINCH, on_winch, {}, false},
@@ -178,7 +182,11 @@ TerminalEvent Terminal::wait(std::chrono::microseconds timeout) {
     if (const TerminalEvent event = pending_event(); event != TerminalEvent::None) {
         return event;
     }
-    const auto bounded = std::clamp(timeout, std::chrono::microseconds::zero(), kMaxWait);
+    KeyDecoder& keys = state_->keys;
+    // Inside an escape sequence the next byte is due at once, so the wait is short.
+    const auto bounded = keys.in_sequence()
+                             ? kSequenceWait
+                             : std::clamp(timeout, std::chrono::microseconds::zero(), kMaxWait);
     const int ms = static_cast<int>(std::chrono::ceil<std::chrono::milliseconds>(bounded).count());
 
     pollfd input{STDIN_FILENO, POLLIN, 0};
@@ -190,8 +198,11 @@ TerminalEvent Terminal::wait(std::chrono::microseconds timeout) {
     if (const TerminalEvent event = pending_event(); event != TerminalEvent::None) {
         return event;
     }
-    if (ready <= 0) {
-        return TerminalEvent::None;
+    if (ready == 0) {
+        return keys.in_sequence() ? keys.timeout() : TerminalEvent::None;
+    }
+    if (ready < 0) {
+        return TerminalEvent::None;  // EINTR; the sequence, if any, resumes on the next call
     }
 
     char key = 0;
@@ -202,19 +213,7 @@ TerminalEvent Terminal::wait(std::chrono::microseconds timeout) {
     if (n == 0) {
         return TerminalEvent::Quit;  // the input was closed
     }
-    switch (key) {
-        case 'q':
-        case 'Q':
-        case '\x1b':
-            return TerminalEvent::Quit;
-        case ' ':
-            return TerminalEvent::TogglePause;
-        case 'l':
-        case 'L':
-            return TerminalEvent::ToggleLoop;
-        default:
-            return TerminalEvent::None;
-    }
+    return keys.feed(key);
 }
 
 // ---- InterruptGuard ---------------------------------------------------------
