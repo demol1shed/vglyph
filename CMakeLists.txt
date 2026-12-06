@@ -136,6 +136,10 @@ target_link_libraries(vglyph-media_exporter-test PRIVATE vglyph-ffmpeg)
 add_vglyph_test(cli_args)
 target_link_libraries(vglyph-cli_args-test PRIVATE vglyph-cli-impl)
 
+# Decodes key bytes (arrow-key escape sequences) without a terminal.
+add_vglyph_test(keys)
+target_link_libraries(vglyph-keys-test PRIVATE vglyph-cli-impl)
+
 # Writes fixtures with FFmpeg's encoders, like the media_reader test.
 add_vglyph_test(cli_convert)
 target_include_directories(vglyph-cli_convert-test PRIVATE src/media)
