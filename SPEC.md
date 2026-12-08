@@ -32,7 +32,7 @@
 ## 2. High-Level Architecture and Module Boundaries
 
 ### 2.1 Binary & Library Topology
-The workspace compiles into one static library and one executable:
+The workspace compiles into one static library and one executable, plus a developer-only `vglyph-bench` executable (Section 9 measurements) that is not installed:
 
 | Target | Type | Responsibilities | Allowed Dependencies |
 | :--- | :--- | :--- | :--- |
@@ -52,6 +52,7 @@ The workspace compiles into one static library and one executable:
 - `src/render/` — Text/ANSI serializer, `stb_truetype` glyph atlas & RGBA rasterizer
 - `src/cli/` — CLI parser, commands, terminal player, `platform_posix.cpp` / `platform_win32.cpp`
 - `tests/` — `test_framework.hpp` and unit/integration test suites
+- `bench/` — `vglyph-bench` and the script that generates its synthetic inputs
 
 ---
 
