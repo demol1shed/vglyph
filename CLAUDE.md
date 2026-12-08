@@ -140,7 +140,6 @@ After coding and test runs for a phase are complete, present a concise **Self-Au
   - Windows: Ctrl+C, Ctrl+Break and closing the console during a PNG/GIF/MP4 export were never run. Verify before v1.0.
   - A visual export that is killed (`SIGKILL`, a crash, a closed Windows console) can leave `<output>.vglyph-tmp`; later exports to that output fail until it is deleted. This is deliberate: the file is never overwritten.
   - MP4 encoding is single-threaded (`thread_count` 1); revisit with the Phase 7 profiling.
-  - A seek that the demuxer gets wrong (every one in MPEG-TS, some in MP4, MOV and AVI files with B-frames) reopens the file and decodes from the start: about 6 ms per second of 720p H.264 on a 16-core machine (0.76 s for a target 119 s into a `.ts`), during which `play` handles no keys and no Ctrl+C. Retry the demuxer seek further back first, before v1.0.
   - AVI MPEG-4 with B-frames can report end of stream for a seek very close to the end.
   - swscale returns wrong colors when a source 2 or 4 pixels wide is reduced to 1 pixel (`SWS_ACCURATE_RND` does not change it); tests use sources 8 pixels or wider.
   - The 64 MP source pixel cap (`kMaxSourcePixels`) is enforced in `MediaReader` but has no test, since it needs a ~200 MB image.
