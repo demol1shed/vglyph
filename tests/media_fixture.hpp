@@ -148,6 +148,7 @@ struct FixtureSpec {
     int width = 0;
     int height = 0;
     AVRational time_base{1, 25};
+    int gop_size = 0;  // frames between keyframes; 0 keeps the encoder's default
 };
 
 namespace detail {
@@ -200,6 +201,9 @@ using OutputFormat = std::unique_ptr<AVFormatContext, OutputFormatDeleter>;
         enc->max_b_frames = 0;  // output order == input order, so pts == dts
         enc->flags |= AV_CODEC_FLAG_QSCALE;
         enc->global_quality = FF_QP2LAMBDA * 2;
+    }
+    if (spec.gop_size > 0) {
+        enc->gop_size = spec.gop_size;
     }
     if ((oc->oformat->flags & AVFMT_GLOBALHEADER) != 0) {
         enc->flags |= AV_CODEC_FLAG_GLOBAL_HEADER;

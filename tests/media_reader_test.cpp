@@ -665,7 +665,7 @@ VGLYPH_TEST(frame_times_outside_the_bound_are_decode_errors) {
 // ---- MPEG-TS seeking ----------------------------------------------------------
 
 // The demuxer can only seek to a byte position, so it often lands between two
-// keyframes (here every 12th frame) and the reader has to start over.
+// keyframes (here every 12th frame) and the reader has to seek again.
 VGLYPH_TEST(ts_seek_returns_the_frame_covering_the_target) {
     const TempDir dir;
     VGLYPH_CHECK(dir.ok());
@@ -714,6 +714,43 @@ VGLYPH_TEST(ts_seek_returns_the_frame_covering_the_target) {
         VGLYPH_CHECK(next(*reader, 8, 8, frame) == ReadStatus::EndOfStream);
         expect_frame_at(*reader, 0, 0, 40'000, kRed, 40);
     }
+}
+
+// Keyframes at 0 and 16 s only. A mislanded seek is repeated 1 s and then 12 s
+// before the target, and the file is reopened only when neither reaches a keyframe.
+// The result is the same on every path, so this checks the frames, not the path;
+// the comments name the path each target took when the test was written.
+VGLYPH_TEST(ts_seek_retries_further_back_before_reopening) {
+    const TempDir dir;
+    VGLYPH_CHECK(dir.ok());
+    // Every frame is the same picture: any change would make the encoder start a
+    // new group of pictures, and this test needs the long one. The frame times tell
+    // which frame a seek returned.
+    std::vector<FixtureFrame> frames(600);  // 24 s at 25 fps
+    for (std::size_t i = 0; i < frames.size(); ++i) {
+        frames[i] = FixtureFrame{solid_rgb(32, 32, kGreen), static_cast<std::int64_t>(i), 1};
+    }
+    vglyph_test::FixtureSpec spec;
+    spec.codec_id = AV_CODEC_ID_MPEG2VIDEO;
+    spec.pix_fmt = AV_PIX_FMT_YUV420P;
+    spec.width = 32;
+    spec.height = 32;
+    spec.time_base = AVRational{1, 25};
+    spec.gop_size = 400;  // keyframes at frames 0 and 400 (16 s)
+    VGLYPH_CHECK(fixture_ok(vglyph_test::write_ffmpeg_fixture(dir.file("gop.ts"), spec, frames)));
+
+    std::optional<MediaReader> reader;
+    open_ok(dir.file("gop.ts"), reader);
+    if (!reader) {
+        return;
+    }
+    expect_frame_at(*reader, 16'500'000, 16'480'000, 40'000, kGreen, 40);  // 1 s back
+    expect_frame_at(*reader, 23'000'000, 23'000'000, 40'000, kGreen, 40);  // 12 s back
+    expect_frame_at(*reader, 15'000'000, 15'000'000, 40'000, kGreen, 40);  // reopened
+    expect_frame_at(*reader, 0, 0, 40'000, kGreen, 40);
+
+    VideoFrame frame;
+    VGLYPH_CHECK(next(*reader, 8, 8, frame) == ReadStatus::Frame && frame.pts_us == 40'000);
 }
 
 VGLYPH_TEST_MAIN()
