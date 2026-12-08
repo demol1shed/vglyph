@@ -59,6 +59,12 @@ constexpr AVRational kMicros{1, 1'000'000};
 
 constexpr std::int64_t kNoSkip = std::numeric_limits<std::int64_t>::min();
 
+// A demuxer seek that lands where it cannot be used (past the target, or in the
+// middle of a group of pictures) is repeated this far before the target, one
+// step after another, before the file is reopened. 12 s covers the default x264
+// keyframe interval (250 frames) down to about 21 frames per second.
+constexpr std::array<std::int64_t, 2> kSeekBackoffUs{1'000'000, 12'000'000};
+
 // Browsers show a GIF delay of 10 ms or less (a legacy quirk: authors meant
 // "as fast as possible") as 100 ms; SPEC 5.2 asks for the same.
 constexpr std::int64_t kGifMaxQuirkDelayUs = 10'000;
@@ -121,6 +127,8 @@ struct MediaReader::Impl {
     bool draining = false;                 // the decoder was told the input ended
     std::int64_t skip_before_us = kNoSkip; // after a seek: drop frames ending at or before this
     bool seek_unverified = false;          // a demuxer seek has not led to a usable frame yet
+    std::size_t seek_retry = 0;            // steps of kSeekBackoffUs used since the last seek_us
+    std::int64_t seek_position_us = 0;     // where the demuxer was last asked to seek
 
     [[nodiscard]] Status open(const std::filesystem::path& file);
     [[nodiscard]] Result<ReadStatus> read_frame(std::uint32_t width, std::uint32_t height,
@@ -134,6 +142,12 @@ private:
     // Scales the decoded frame into `out`, unless a seek rules it out.
     [[nodiscard]] Result<Emitted> emit_frame(std::uint32_t width, std::uint32_t height,
                                              std::uint64_t bytes, VideoFrame& out, Rgb background);
+    // Seeks the demuxer to the keyframe at or before `position_us` and flushes the decoder.
+    // False: the demuxer cannot seek there. An error: `position_us` is out of range.
+    [[nodiscard]] Result<bool> seek_demuxer(std::int64_t position_us);
+    // Called when the seek in progress cannot be used: seeks further back, or when
+    // kSeekBackoffUs has run out, reopens the file. `skip_before_us` stays the target.
+    [[nodiscard]] Status retry_seek();
     // Reopens the file, so that reading decodes forward from its first frame to `target_us`.
     [[nodiscard]] Status reopen_for(std::int64_t target_us);
     // Converts the current frame to RGBA at its own size into `rgba` and blends it over `background`.
@@ -272,8 +286,8 @@ Result<ReadStatus> MediaReader::Impl::read_frame(std::uint32_t width, std::uint3
                 return ReadStatus::Frame;
             }
             if (*emitted.value_if() == Emitted::Mislanded) {
-                if (Status reopened = reopen_for(skip_before_us); !reopened.ok()) {
-                    return reopened.error();
+                if (Status retried = retry_seek(); !retried.ok()) {
+                    return retried.error();
                 }
             }
             continue;
@@ -283,8 +297,8 @@ Result<ReadStatus> MediaReader::Impl::read_frame(std::uint32_t width, std::uint3
                 return ReadStatus::EndOfStream;
             }
             // The seek landed where nothing more can be decoded.
-            if (Status reopened = reopen_for(skip_before_us); !reopened.ok()) {
-                return reopened.error();
+            if (Status retried = retry_seek(); !retried.ok()) {
+                return retried.error();
             }
             continue;
         }
@@ -382,10 +396,15 @@ Result<Emitted> MediaReader::Impl::emit_frame(std::uint32_t width, std::uint32_t
     }
     // A demuxer seek is used only if it leads to a keyframe at or before the
     // target. MPEG-TS seeks to a byte position, which can be past the target or
-    // between keyframes, where the decoder shows damaged pictures.
+    // between keyframes, where the decoder shows damaged pictures. Such pictures
+    // (and the B-frames before the first keyframe) are dropped unscaled, up to
+    // the target; past it, the seek has failed.
     if (seek_unverified) {
-        if ((frame->flags & AV_FRAME_FLAG_KEY) == 0 || pts_us > skip_before_us) {
+        if (pts_us > skip_before_us) {
             return Emitted::Mislanded;
+        }
+        if ((frame->flags & AV_FRAME_FLAG_KEY) == 0) {
+            return Emitted::Skipped;
         }
         seek_unverified = false;
     }
@@ -451,6 +470,24 @@ Result<Emitted> MediaReader::Impl::emit_frame(std::uint32_t width, std::uint32_t
     return Emitted::Frame;
 }
 
+Result<bool> MediaReader::Impl::seek_demuxer(std::int64_t position_us) {
+    // Round down: rounding up could land on a keyframe just after the target.
+    const std::int64_t ts = av_rescale_q_rnd(position_us, kMicros, time_base, AV_ROUND_DOWN);
+    std::int64_t stream_ts = 0;
+    if (ts == std::numeric_limits<std::int64_t>::min() || !checked_add(ts, start_ts, stream_ts)) {
+        return make_error(ErrorCode::InvalidArgument, "seek target is out of range");
+    }
+    // A failed seek leaves the demuxer where it was.
+    if (av_seek_frame(fmt.get(), video_index, stream_ts, AVSEEK_FLAG_BACKWARD) < 0) {
+        return false;
+    }
+    avcodec_flush_buffers(dec.get());  // also clears the end-of-stream drain state
+    draining = false;
+    seek_position_us = position_us;
+    next_pts_us = 0;
+    return true;
+}
+
 Status MediaReader::Impl::seek_us(std::int64_t target_us) {
     if (target_us < 0) {
         return make_error(ErrorCode::InvalidArgument, "seek target must not be negative");
@@ -458,30 +495,38 @@ Status MediaReader::Impl::seek_us(std::int64_t target_us) {
 
     bool repositioned = false;
     if (info.media_kind != MediaKind::Image) {
-        // Round down: rounding up could land on a keyframe just after the target.
-        const std::int64_t ts = av_rescale_q_rnd(target_us, kMicros, time_base, AV_ROUND_DOWN);
-        std::int64_t stream_ts = 0;
-        if (ts == std::numeric_limits<std::int64_t>::min() || !checked_add(ts, start_ts, stream_ts)) {
-            return make_error(ErrorCode::InvalidArgument, "seek target is out of range");
+        const Result<bool> moved = seek_demuxer(target_us);
+        if (const Error* error = moved.error_if()) {
+            return *error;
         }
-        // A failed seek leaves the demuxer where it was; the reopen below recovers.
-        repositioned = av_seek_frame(fmt.get(), video_index, stream_ts, AVSEEK_FLAG_BACKWARD) >= 0;
-        if (repositioned) {
-            avcodec_flush_buffers(dec.get());  // also clears the end-of-stream drain state
-            draining = false;
-        }
+        repositioned = *moved.value_if();
     }
     if (!repositioned) {
-        return reopen_for(target_us);
+        return reopen_for(target_us);  // the reopen recovers from a failed seek
     }
     seek_unverified = true;
     skip_before_us = target_us;
-    next_pts_us = 0;
+    seek_retry = 0;
     return Status::success();
 }
 
-// shortcut: decoding from the start is slow for a late target in a long file;
-// upgrade by first retrying the demuxer seek further back.
+Status MediaReader::Impl::retry_seek() {
+    const std::int64_t target_us = skip_before_us;
+    while (seek_retry < kSeekBackoffUs.size()) {
+        const std::int64_t step_us = kSeekBackoffUs[seek_retry++];
+        const std::int64_t position_us = target_us > step_us ? target_us - step_us : 0;
+        if (position_us == seek_position_us) {
+            continue;  // clamped to the start again: nothing new to try
+        }
+        // A position past the demuxer's range or a failed seek only means: next step.
+        const Result<bool> moved = seek_demuxer(position_us);
+        if (const bool* repositioned = moved.value_if(); repositioned != nullptr && *repositioned) {
+            return Status::success();  // still unverified: the next frame decides
+        }
+    }
+    return reopen_for(target_us);
+}
+
 Status MediaReader::Impl::reopen_for(std::int64_t target_us) {
     Impl fresh;
     if (Status reopened = fresh.open(path); !reopened.ok()) {
