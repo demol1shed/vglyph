@@ -97,6 +97,10 @@ if(MSVC)
   target_sources(vglyph PRIVATE src/cli/vglyph.manifest)
 endif()
 
+# Developer benchmark (SPEC section 9 targets): built so it cannot rot, never installed.
+add_executable(vglyph-bench bench/bench.cpp)
+target_link_libraries(vglyph-bench PRIVATE vglyph-cli-impl vglyph-options)
+
 enable_testing()
 add_executable(vglyph-smoke-test tests/smoke_test.cpp)
 target_link_libraries(vglyph-smoke-test PRIVATE vglyph-core vglyph-options)
