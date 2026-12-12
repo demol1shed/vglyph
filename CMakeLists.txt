@@ -67,6 +67,9 @@ add_library(vglyph-core STATIC
   src/render/rasterizer.cpp
   src/render/text_serializer.cpp)
 target_include_directories(vglyph-core PUBLIC include PRIVATE src/core src/media)
+# The one place that knows the version: project(VERSION) above.
+set_source_files_properties(src/core/version.cpp PROPERTIES
+  COMPILE_DEFINITIONS "VGLYPH_VERSION=\"${PROJECT_VERSION}\"")
 # Vendored single headers are SYSTEM, so -Werror never applies to them.
 target_include_directories(vglyph-core SYSTEM PRIVATE third_party)
 target_include_directories(vglyph-core PRIVATE ${CMAKE_BINARY_DIR}/generated)
@@ -100,6 +103,26 @@ endif()
 # Developer benchmark (SPEC section 9 targets): built so it cannot rot, never installed.
 add_executable(vglyph-bench bench/bench.cpp)
 target_link_libraries(vglyph-bench PRIVATE vglyph-cli-impl vglyph-options)
+
+# Install rules (also what CPack packages). Only the CLI and the license texts
+# are installed: vglyph-bench and the tests are developer tools (SPEC 2.1).
+include(GNUInstallDirs)
+install(TARGETS vglyph RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+install(FILES LICENSE THIRD_PARTY_LICENSES.md assets/fonts/OFL.txt
+        DESTINATION ${CMAKE_INSTALL_DOCDIR})
+if(WIN32)
+  # vcpkg copies FFmpeg, x264 and zlib DLLs next to vglyph.exe. They are plain
+  # libraries to CMake, not imported targets, so glob that directory (not
+  # recursively: vcpkg_installed below it holds the same files).
+  install(CODE "
+    file(GLOB vglyph_dlls \"$<TARGET_FILE_DIR:vglyph>/*.dll\")
+    file(INSTALL \${vglyph_dlls} DESTINATION \"\$ENV{DESTDIR}\${CMAKE_INSTALL_PREFIX}/${CMAKE_INSTALL_BINDIR}\")")
+  # The MSVC and Universal C runtime DLLs, so the archive runs on a machine
+  # without the Visual C++ redistributable.
+  set(CMAKE_INSTALL_UCRT_LIBRARIES TRUE)
+  set(CMAKE_INSTALL_SYSTEM_RUNTIME_DESTINATION ${CMAKE_INSTALL_BINDIR})
+  include(InstallRequiredSystemLibraries)
+endif()
 
 enable_testing()
 add_executable(vglyph-smoke-test tests/smoke_test.cpp)
@@ -152,3 +175,26 @@ target_link_libraries(vglyph-cli_convert-test PRIVATE vglyph-cli-impl vglyph-ffm
 # Replaces the global operator new to count allocations in the frame hot path.
 add_vglyph_test(player)
 target_link_libraries(vglyph-player-test PRIVATE vglyph-cli-impl)
+
+# Packaging (`cpack` in the build directory): a .deb and a .tar.gz on Linux, a
+# .zip on Windows. Must come after every install() rule.
+set(CPACK_PACKAGE_NAME vglyph)
+set(CPACK_PACKAGE_VERSION ${PROJECT_VERSION})
+set(CPACK_PACKAGE_DESCRIPTION_SUMMARY
+    "ASCII art converter and player for photos, GIFs and videos")
+set(CPACK_PACKAGE_CONTACT "vglyph contributors <87236892+demol1shed@users.noreply.github.com>")
+set(CPACK_PACKAGE_HOMEPAGE_URL https://github.com/demol1shed/vglyph)
+set(CPACK_RESOURCE_FILE_LICENSE ${CMAKE_SOURCE_DIR}/LICENSE)
+if(WIN32)
+  set(CPACK_GENERATOR ZIP)
+  set(CPACK_PACKAGE_FILE_NAME vglyph-${PROJECT_VERSION}-windows-x64)
+else()
+  set(CPACK_GENERATOR "DEB;TGZ")
+  set(CPACK_PACKAGE_FILE_NAME vglyph-${PROJECT_VERSION}-linux-${CMAKE_SYSTEM_PROCESSOR})
+  # The .deb uses the Debian naming (vglyph_<version>_<arch>.deb) and lets
+  # dpkg-shlibdeps derive the FFmpeg runtime dependencies from the binary.
+  set(CPACK_DEBIAN_FILE_NAME DEB-DEFAULT)
+  set(CPACK_DEBIAN_PACKAGE_SHLIBDEPS ON)
+  set(CPACK_DEBIAN_PACKAGE_SECTION graphics)
+endif()
+include(CPack)
