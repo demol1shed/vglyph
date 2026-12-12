@@ -67,6 +67,9 @@ add_library(vglyph-core STATIC
   src/render/rasterizer.cpp
   src/render/text_serializer.cpp)
 target_include_directories(vglyph-core PUBLIC include PRIVATE src/core src/media)
+# The one place that knows the version: project(VERSION) above.
+set_source_files_properties(src/core/version.cpp PROPERTIES
+  COMPILE_DEFINITIONS "VGLYPH_VERSION=\"${PROJECT_VERSION}\"")
 # Vendored single headers are SYSTEM, so -Werror never applies to them.
 target_include_directories(vglyph-core SYSTEM PRIVATE third_party)
 target_include_directories(vglyph-core PRIVATE ${CMAKE_BINARY_DIR}/generated)
