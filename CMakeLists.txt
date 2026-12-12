@@ -175,3 +175,26 @@ target_link_libraries(vglyph-cli_convert-test PRIVATE vglyph-cli-impl vglyph-ffm
 # Replaces the global operator new to count allocations in the frame hot path.
 add_vglyph_test(player)
 target_link_libraries(vglyph-player-test PRIVATE vglyph-cli-impl)
+
+# Packaging (`cpack` in the build directory): a .deb and a .tar.gz on Linux, a
+# .zip on Windows. Must come after every install() rule.
+set(CPACK_PACKAGE_NAME vglyph)
+set(CPACK_PACKAGE_VERSION ${PROJECT_VERSION})
+set(CPACK_PACKAGE_DESCRIPTION_SUMMARY
+    "ASCII art converter and player for photos, GIFs and videos")
+set(CPACK_PACKAGE_CONTACT "vglyph contributors <87236892+demol1shed@users.noreply.github.com>")
+set(CPACK_PACKAGE_HOMEPAGE_URL https://github.com/demol1shed/vglyph)
+set(CPACK_RESOURCE_FILE_LICENSE ${CMAKE_SOURCE_DIR}/LICENSE)
+if(WIN32)
+  set(CPACK_GENERATOR ZIP)
+  set(CPACK_PACKAGE_FILE_NAME vglyph-${PROJECT_VERSION}-windows-x64)
+else()
+  set(CPACK_GENERATOR "DEB;TGZ")
+  set(CPACK_PACKAGE_FILE_NAME vglyph-${PROJECT_VERSION}-linux-${CMAKE_SYSTEM_PROCESSOR})
+  # The .deb uses the Debian naming (vglyph_<version>_<arch>.deb) and lets
+  # dpkg-shlibdeps derive the FFmpeg runtime dependencies from the binary.
+  set(CPACK_DEBIAN_FILE_NAME DEB-DEFAULT)
+  set(CPACK_DEBIAN_PACKAGE_SHLIBDEPS ON)
+  set(CPACK_DEBIAN_PACKAGE_SECTION graphics)
+endif()
+include(CPack)
