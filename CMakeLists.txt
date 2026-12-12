@@ -104,6 +104,26 @@ endif()
 add_executable(vglyph-bench bench/bench.cpp)
 target_link_libraries(vglyph-bench PRIVATE vglyph-cli-impl vglyph-options)
 
+# Install rules (also what CPack packages). Only the CLI and the license texts
+# are installed: vglyph-bench and the tests are developer tools (SPEC 2.1).
+include(GNUInstallDirs)
+install(TARGETS vglyph RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+install(FILES LICENSE THIRD_PARTY_LICENSES.md assets/fonts/OFL.txt
+        DESTINATION ${CMAKE_INSTALL_DOCDIR})
+if(WIN32)
+  # vcpkg copies FFmpeg, x264 and zlib DLLs next to vglyph.exe. They are plain
+  # libraries to CMake, not imported targets, so glob that directory (not
+  # recursively: vcpkg_installed below it holds the same files).
+  install(CODE "
+    file(GLOB vglyph_dlls \"$<TARGET_FILE_DIR:vglyph>/*.dll\")
+    file(INSTALL \${vglyph_dlls} DESTINATION \"\$ENV{DESTDIR}\${CMAKE_INSTALL_PREFIX}/${CMAKE_INSTALL_BINDIR}\")")
+  # The MSVC and Universal C runtime DLLs, so the archive runs on a machine
+  # without the Visual C++ redistributable.
+  set(CMAKE_INSTALL_UCRT_LIBRARIES TRUE)
+  set(CMAKE_INSTALL_SYSTEM_RUNTIME_DESTINATION ${CMAKE_INSTALL_BINDIR})
+  include(InstallRequiredSystemLibraries)
+endif()
+
 enable_testing()
 add_executable(vglyph-smoke-test tests/smoke_test.cpp)
 target_link_libraries(vglyph-smoke-test PRIVATE vglyph-core vglyph-options)
