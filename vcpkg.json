@@ -1,7 +1,7 @@
 {
   "name": "vglyph",
   "license": "GPL-3.0-only",
-  "builtin-baseline": "9eec002df1cd109f8f104cd966a763daf9751489",
+  "builtin-baseline": "ba33ef1a2fb3c6519e819cd767bb8fd1677f1323",
   "features": {
     "media": {
       "description": "FFmpeg decoding and encoding (enabled from phase 2)",
