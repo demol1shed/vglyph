@@ -1,5 +1,6 @@
 #include "vglyph/media_reader.hpp"
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <limits>
@@ -247,7 +248,9 @@ Status MediaReader::Impl::open(const std::filesystem::path& file) {
     }
     dec->pkt_timebase = time_base;
     if (info.media_kind == MediaKind::Video) {
-        dec->thread_count = 0;  // let FFmpeg pick; stills and GIFs gain nothing from threads
+        // Stills and GIFs gain nothing from threads. Every thread holds on to frames, so
+        // FFmpeg's own pick (up to 16) breaks the RAM target of SPEC section 9.
+        dec->thread_count = std::min(av_cpu_count(), 8);
     }
     rc = avcodec_open2(dec.get(), codec, nullptr);
     if (rc < 0) {
