@@ -139,7 +139,8 @@ After coding and test runs for a phase are complete, present a concise **Self-Au
   - `stb_truetype` does no range checking, so a crafted `--font` file can make it read out of bounds (SPEC 7.1 requires trusted fonts). Revisit before v1.0.
   - Windows: Ctrl+C, Ctrl+Break and closing the console during a PNG/GIF/MP4 export were never run. Verify before v1.0.
   - A visual export that is killed (`SIGKILL`, a crash, a closed Windows console) can leave `<output>.vglyph-tmp`; later exports to that output fail until it is deleted. This is deliberate: the file is never overwritten.
-  - The 150 MB playback target (SPEC 9) is for 1080p: video decoding is capped at 8 threads to meet it, and a 4K video can still exceed it.
+  - The 150 MB playback target (SPEC 9) is for 1080p: video decoding is capped at 4 threads to meet it. Synthetic 1080p60 clips peaked at 80 MB (H.264), 125 MB (10-bit HEVC), 129 MB (10-bit AV1) and 136 MB (H.264 with 16 reference frames); a 4K video or an unusual stream can still exceed it.
+  - MP4 export memory grows with the frame size: 386 MB at 1600x902, about 1.8 GB at 4080x2280, just under the pixel cap (`kMaxMp4Pixels`).
   - AVI MPEG-4 with B-frames can report end of stream for a seek very close to the end.
   - swscale returns wrong colors when a source 2 or 4 pixels wide is reduced to 1 pixel (`SWS_ACCURATE_RND` does not change it); tests use sources 8 pixels or wider.
   - The 64 MP source pixel cap (`kMaxSourcePixels`) is enforced in `MediaReader` but has no test, since it needs a ~200 MB image.

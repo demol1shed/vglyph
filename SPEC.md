@@ -190,7 +190,7 @@ If `invert == true`, luminance becomes $Y' = 1 - Y$.
 ### 5.1 Single-Door Pipeline
 1. Open input with `avformat_open_input` and probe streams with `avformat_find_stream_info`. In the reader and the exporters a path always names one local file: it is opened through FFmpeg's `file` protocol only, never as a URL or an image-sequence pattern.
 2. Locate best video/image stream (`av_find_best_stream(AVMEDIA_TYPE_VIDEO)`). Optionally record best audio stream index in `MediaInfo` without opening an audio decoder in v1.
-3. Open matched decoder (`avcodec_find_decoder`, `avcodec_open2`) with multi-threaded decoding enabled where supported for video streams, on at most 8 threads: every thread holds on to decoded frames, so more of them would break the RAM ceiling of Section 9.
+3. Open matched decoder (`avcodec_find_decoder`, `avcodec_open2`) with multi-threaded decoding enabled where supported for video streams, on at most 4 threads: every thread holds on to decoded frames, so more of them would break the RAM ceiling of Section 9.
 4. Allocate reusable `AVPacket`, decoded `AVFrame`, and scaled `RGB24` target buffer. Create/recreate `SwsContext` lazily only when source format or target grid dimensions change.
 5. A frame whose pixel format has an alpha channel is converted to RGBA at its own size and blended over the caller's background color (`config.bg_color`) before it is scaled, so the hidden color of transparent pixels never reaches the grid.
 
@@ -241,14 +241,14 @@ To prevent memory exhaustion and integer overflow on malformed or adversarial in
   - For `HalfBlock` (`▀`), fill top half with `cell.fg` and bottom half with `cell.bg` directly (pixel-sharp, bypassing font hinting).
   - For Braille (`U+2800..U+28FF`), draw each lit dot as a solid `cell.fg` rectangle over `cell.bg`. The cell is split into $2 \times 4$ sub-cells with bounds $x_i = \lfloor i \cdot \text{cell\_px\_w} / 2 \rfloor$ and $y_j = \lfloor j \cdot \text{cell\_px\_h} / 4 \rfloor$; a dot is its sub-cell inset on each side by a quarter of the sub-cell's size on that axis, rounded down.
   - For character glyphs, alpha-blend the cached 8-bit glyph bitmap over `cell.bg` using `cell.fg`.
-  - Output pixel dimensions: `out_w = cols * cell_px_w`, `out_h = rows * cell_px_h`. An output over 16384 pixels on either axis or over 67,108,864 pixels (64 megapixels) fails with `LimitExceeded` before anything is allocated.
+  - Output pixel dimensions: `out_w = cols * cell_px_w`, `out_h = rows * cell_px_h`. An output over 16384 pixels on either axis or over 67,108,864 pixels (64 megapixels) fails with `LimitExceeded` before anything is allocated. `.mp4` has a lower pixel cap (Section 7.2).
 
 ### 7.2 Visual & Video Exporters (FFmpeg `libavcodec` / `libavformat`)
 | Output Format | Applicable Inputs | Encoding Strategy |
 | :--- | :--- | :--- |
 | **`.png`** | Photo (or single selected frame of GIF/video) | FFmpeg `AV_CODEC_ID_PNG` (`AV_PIX_FMT_RGBA`) |
 | **`.gif`** | Animated GIF or video | Two-pass or streaming 256-color palette quantization (`AV_CODEC_ID_GIF`) preserving original frame delays (clamped to GIF centisecond resolution `1/100s`); output loops forever (NETSCAPE loop count `0`) |
-| **`.mp4`** | Animated GIF or video | H.264 via `libx264` (`AV_PIX_FMT_YUV420P`, configurable CRF default `20`, `+faststart`, always 4 encoder threads because the output depends on their number). Automatically pads odd `out_w` or `out_h` by 1 pixel with `config.bg_color` to satisfy `yuv420p` even-dimension requirement |
+| **`.mp4`** | Animated GIF or video | H.264 via `libx264` (`AV_PIX_FMT_YUV420P`, configurable CRF default `20`, `+faststart`, always 4 encoder threads, so the output does not depend on the number of CPUs; it can still differ between CPU models and library versions). An output over 9,437,184 pixels (4096x2304, the largest frame of H.264 level 5.2) fails with `LimitExceeded`, because the encoder's memory use grows with the frame size. Automatically pads odd `out_w` or `out_h` by 1 pixel with `config.bg_color` to satisfy `yuv420p` even-dimension requirement |
 
 - **Inputs:** `.gif` or `.mp4` output from a still photo is `InvalidArgument`.
 - **Cell Shape:** Unless the user sets `cell_aspect`, visual export uses the active font's `cell_px_w / cell_px_h`.
