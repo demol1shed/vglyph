@@ -410,6 +410,33 @@ VGLYPH_TEST(mp4_constant_frame_rate) {
     VGLYPH_CHECK(next(*reader, 8, 8, frame) == ReadStatus::EndOfStream);
 }
 
+#ifdef __linux__
+// Every decoder thread holds on to frames, so their number is what bounds memory.
+VGLYPH_TEST(video_is_decoded_on_at_most_four_threads) {
+    const auto count_threads = [] {
+        std::error_code ec;
+        int n = 0;
+        for (fs::directory_iterator it("/proc/self/task", ec); !ec && it != fs::directory_iterator();
+             it.increment(ec)) {
+            ++n;
+        }
+        VGLYPH_CHECK(!ec);
+        return n;
+    };
+    const TempDir dir;
+    VGLYPH_CHECK(dir.ok());
+    const fs::path path = dir.file("a.mp4");
+    VGLYPH_CHECK(fixture_ok(write_mp4(path, 32, 32, mp4_frames({0, 40}, {40, 40}, {kRed}, 32, 32))));
+
+    const int before = count_threads();
+    std::optional<MediaReader> reader;
+    open_ok(path, reader);
+    const int added = count_threads() - before;
+    VGLYPH_CHECK(added <= 4);
+    VGLYPH_CHECK(av_cpu_count() == 1 || added >= 1);
+}
+#endif
+
 VGLYPH_TEST(mp4_variable_frame_rate_keeps_per_frame_timing) {
     const TempDir dir;
     VGLYPH_CHECK(dir.ok());
