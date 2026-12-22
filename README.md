@@ -30,7 +30,7 @@ vglyph info    clip.mp4
 - `convert` picks the format from the output's extension (or `--format`):
   - `.txt`, `.ans` (24-bit color) and `.png` hold one frame (`--frame N`). `-o -` writes text to stdout, as `.ans` unless `--format txt` is given.
   - `.gif` and `.mp4` hold the whole animation or video, with its frame times; they need an animated or video input. Audio is not copied.
-  - `.png`, `.gif` and `.mp4` are drawn with the embedded JetBrains Mono, or a TrueType font given with `--font`, at `--font-size` (8..64, default 16). `--crf` sets MP4 quality. The file is written to `<output>.vglyph-tmp` first and renamed when complete, so a failed or interrupted export leaves an existing output untouched.
+  - `.png`, `.gif` and `.mp4` are drawn with the embedded JetBrains Mono, or a TrueType font given with `--font`, at `--font-size` (8..64, default 16). `--crf` sets MP4 quality; an MP4 frame can have at most 9,437,184 pixels (4096x2304). The file is written to `<output>.vglyph-tmp` first and renamed when complete, so a failed or interrupted export leaves an existing output untouched.
 - `play` draws photos, GIFs and videos in the terminal, paced by the frames' timestamps. `Space` pauses, `l` toggles looping, `q` or `Esc` quits; resizing the terminal refits the picture. It needs an interactive terminal. Audio is not played.
 - `info` prints `key: value` lines of the file's metadata.
 - `--mode` (`convert`, `play`) picks how cells are drawn: `ascii` (the default, a brightness ramp set by `--charset`), `halfblock` (two pixels stacked per cell with `▀`), `braille` (2x4 dots per cell) or `sobel` (the ramp, with edges drawn as `|`, `-`, `/` and `\`). `halfblock` and `braille` do not use `--charset`.
