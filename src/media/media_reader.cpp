@@ -250,7 +250,7 @@ Status MediaReader::Impl::open(const std::filesystem::path& file) {
     if (info.media_kind == MediaKind::Video) {
         // Stills and GIFs gain nothing from threads. Every thread holds on to frames, so
         // FFmpeg's own pick (up to 16) breaks the RAM target of SPEC section 9.
-        dec->thread_count = std::min(av_cpu_count(), 8);
+        dec->thread_count = std::min(av_cpu_count(), 4);
     }
     rc = avcodec_open2(dec.get(), codec, nullptr);
     if (rc < 0) {
