@@ -139,12 +139,11 @@ After coding and test runs for a phase are complete, present a concise **Self-Au
   - `stb_truetype` does no range checking, so a crafted `--font` file can make it read out of bounds (SPEC 7.1 requires trusted fonts). Revisit before v1.0.
   - Windows: Ctrl+C, Ctrl+Break and closing the console during a PNG/GIF/MP4 export were never run. Verify before v1.0.
   - A visual export that is killed (`SIGKILL`, a crash, a closed Windows console) can leave `<output>.vglyph-tmp`; later exports to that output fail until it is deleted. This is deliberate: the file is never overwritten.
-  - MP4 encoding is single-threaded (`thread_count` 1); revisit with the Phase 7 profiling.
+  - The 150 MB playback target (SPEC 9) is for 1080p: video decoding is capped at 8 threads to meet it, and a 4K video can still exceed it.
   - AVI MPEG-4 with B-frames can report end of stream for a seek very close to the end.
   - swscale returns wrong colors when a source 2 or 4 pixels wide is reduced to 1 pixel (`SWS_ACCURATE_RND` does not change it); tests use sources 8 pixels or wider.
   - The 64 MP source pixel cap (`kMaxSourcePixels`) is enforced in `MediaReader` but has no test, since it needs a ~200 MB image.
   - `quantize_plane` (`src/core/convert.cpp`) keeps the Floyd-Steinberg error rows on the stack: a frame of about 33 KiB (GCC `-O3`), zeroed on every `convert()` call in every dither mode, `none` included. A thread that calls `convert()` needs a stack with room for it; do not shrink it below the platform default.
-  - Conversion speed with dithering was not measured; measure it in the Phase 7 profiling.
   - `--dither floyd` noise shimmers in video, because each frame is dithered on its own (SPEC 4.3): in a synthetic test 13-46% of cells or dots changed between frames, under 1% with `bayer`. Accepted.
 
 ---

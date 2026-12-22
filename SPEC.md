@@ -190,7 +190,7 @@ If `invert == true`, luminance becomes $Y' = 1 - Y$.
 ### 5.1 Single-Door Pipeline
 1. Open input with `avformat_open_input` and probe streams with `avformat_find_stream_info`. In the reader and the exporters a path always names one local file: it is opened through FFmpeg's `file` protocol only, never as a URL or an image-sequence pattern.
 2. Locate best video/image stream (`av_find_best_stream(AVMEDIA_TYPE_VIDEO)`). Optionally record best audio stream index in `MediaInfo` without opening an audio decoder in v1.
-3. Open matched decoder (`avcodec_find_decoder`, `avcodec_open2`) with multi-threaded decoding enabled where supported for video streams.
+3. Open matched decoder (`avcodec_find_decoder`, `avcodec_open2`) with multi-threaded decoding enabled where supported for video streams, on at most 8 threads: every thread holds on to decoded frames, so more of them would break the RAM ceiling of Section 9.
 4. Allocate reusable `AVPacket`, decoded `AVFrame`, and scaled `RGB24` target buffer. Create/recreate `SwsContext` lazily only when source format or target grid dimensions change.
 5. A frame whose pixel format has an alpha channel is converted to RGBA at its own size and blended over the caller's background color (`config.bg_color`) before it is scaled, so the hidden color of transparent pixels never reaches the grid.
 
@@ -248,7 +248,7 @@ To prevent memory exhaustion and integer overflow on malformed or adversarial in
 | :--- | :--- | :--- |
 | **`.png`** | Photo (or single selected frame of GIF/video) | FFmpeg `AV_CODEC_ID_PNG` (`AV_PIX_FMT_RGBA`) |
 | **`.gif`** | Animated GIF or video | Two-pass or streaming 256-color palette quantization (`AV_CODEC_ID_GIF`) preserving original frame delays (clamped to GIF centisecond resolution `1/100s`); output loops forever (NETSCAPE loop count `0`) |
-| **`.mp4`** | Animated GIF or video | H.264 via `libx264` (`AV_PIX_FMT_YUV420P`, configurable CRF default `20`, `+faststart`). Automatically pads odd `out_w` or `out_h` by 1 pixel with `config.bg_color` to satisfy `yuv420p` even-dimension requirement |
+| **`.mp4`** | Animated GIF or video | H.264 via `libx264` (`AV_PIX_FMT_YUV420P`, configurable CRF default `20`, `+faststart`, always 4 encoder threads because the output depends on their number). Automatically pads odd `out_w` or `out_h` by 1 pixel with `config.bg_color` to satisfy `yuv420p` even-dimension requirement |
 
 - **Inputs:** `.gif` or `.mp4` output from a still photo is `InvalidArgument`.
 - **Cell Shape:** Unless the user sets `cell_aspect`, visual export uses the active font's `cell_px_w / cell_px_h`.
