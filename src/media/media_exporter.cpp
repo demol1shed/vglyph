@@ -162,6 +162,8 @@ Status MediaExporter::Impl::open(const std::filesystem::path& path) {
         // Without B-frames dts equals pts, so the muxer derives each frame's duration
         // from the pts gaps and a variable frame rate survives a read-back exactly.
         enc->max_b_frames = 0;
+        // Fixed, not the CPU count: x264's output depends on the number of threads.
+        enc->thread_count = 4;
         rc = av_opt_set_int(enc->priv_data, "crf", options.crf, 0);
         if (rc < 0) {
             return ffmpeg_error(ErrorCode::EncodeError, "av_opt_set_int(crf)", rc);
