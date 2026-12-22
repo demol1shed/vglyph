@@ -41,6 +41,35 @@ jobs:
         run: cmake --build build
       - name: Test
         run: ctest --test-dir build --output-on-failure
+      # Release packages. They are tried in a clean container, because this
+      # runner already has the FFmpeg packages that the .deb must pull in.
+      - name: Package
+        if: matrix.compiler == 'gcc' && matrix.config == 'Release'
+        run: cmake --build build --target package
+      - name: Package smoke test
+        if: matrix.compiler == 'gcc' && matrix.config == 'Release'
+        run: |
+          mkdir package
+          cp build/vglyph_*.deb build/vglyph-*.tar.gz package/
+          docker run --rm -i -v "$PWD/package:/package:ro" ubuntu:24.04 bash -eux <<'EOF'
+          apt-get update -qq </dev/null
+          apt-get install -y -qq --no-install-recommends /package/vglyph_*.deb </dev/null
+          mkdir /tmp/tgz
+          tar -xzf /package/vglyph-*.tar.gz -C /tmp/tgz --strip-components=1
+          { printf 'P6 16 16 255\n'; head -c 768 /dev/zero; } > /tmp/in.ppm
+          for exe in /usr/bin/vglyph /tmp/tgz/bin/vglyph; do
+            "$exe" --version
+            "$exe" convert /tmp/in.ppm -o /tmp/out.png -w 8
+            "$exe" info /tmp/out.png | grep "codec: png"
+            rm /tmp/out.png
+          done
+          EOF
+      - uses: actions/upload-artifact@v7
+        if: matrix.compiler == 'gcc' && matrix.config == 'Release'
+        with:
+          name: vglyph-linux-x86_64
+          path: package/
+          if-no-files-found: error
 
   windows:
     name: Windows MSVC ${{ matrix.config }}
@@ -144,3 +173,70 @@ jobs:
 
           # The shell would otherwise exit with the last native exit code (play's 2).
           if ($failed) { exit 1 } else { exit 0 }
+      # The `package` target, not `cpack`: Chocolatey has a cpack.exe of its own.
+      - name: Package
+        if: matrix.config == 'Release'
+        run: cmake --build build --target package
+      # The archive ships GPL and zlib-licensed DLLs, so it needs their license
+      # texts and where their sources are. vcpkg records both for each port.
+      - name: Add licenses and sources of the bundled libraries
+        if: matrix.config == 'Release'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $zip = Get-Item build/vglyph-*-windows-x64.zip
+          $baseline = (Get-Content vcpkg.json -Raw | ConvertFrom-Json).'builtin-baseline'
+          $doc = "$($zip.BaseName)/share/doc/vglyph"
+          New-Item -ItemType Directory -Force -Path $doc | Out-Null
+          $lines = @(
+            "Sources of the software in this archive", "",
+            "vglyph: https://github.com/$env:GITHUB_REPOSITORY (commit $env:GITHUB_SHA)", "",
+            "The libraries below were built by vcpkg. Its build scripts and patches are in",
+            "https://github.com/microsoft/vcpkg/tree/$baseline/ports", "")
+          foreach ($port in "ffmpeg", "x264", "zlib") {
+            $share = "build/vcpkg_installed/x64-windows/share/$port"
+            Copy-Item "$share/copyright" "$doc/$port-copyright.txt"
+            $packages = (Get-Content "$share/vcpkg.spdx.json" -Raw | ConvertFrom-Json).packages
+            $version = ($packages | Where-Object SPDXID -eq "SPDXRef-port").versionInfo
+            $sources = @(($packages | Where-Object SPDXID -like "SPDXRef-resource-*").downloadLocation)
+            if (-not $version -or -not $sources) { throw "no version or source recorded for $port" }
+            $lines += "$port $version"
+            $lines += $sources | ForEach-Object { "  $_" }
+          }
+          $lines | Set-Content "$doc/SOURCES.txt"
+          Get-Content "$doc/SOURCES.txt"
+          Compress-Archive -Path $zip.BaseName -DestinationPath $zip -Update
+      # Run the extracted archive with only Windows itself on PATH. The runner has
+      # the MSVC runtime installed, so its DLLs are checked by name.
+      - name: Package smoke test
+        if: matrix.config == 'Release'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $zip = Get-Item build/vglyph-*-windows-x64.zip
+          $dir = Join-Path $env:RUNNER_TEMP "package"
+          Expand-Archive $zip $dir
+          $root = Join-Path $dir $zip.BaseName
+          Get-ChildItem $root -Recurse -File | ForEach-Object { $_.FullName.Substring($root.Length + 1) }
+          $wanted = "bin/vglyph.exe", "bin/vcruntime140.dll", "bin/vcruntime140_1.dll", "bin/msvcp140.dll"
+          $wanted += "LICENSE", "THIRD_PARTY_LICENSES.md", "OFL.txt", "SOURCES.txt",
+            "ffmpeg-copyright.txt", "x264-copyright.txt", "zlib-copyright.txt" |
+            ForEach-Object { "share/doc/vglyph/$_" }
+          foreach ($file in $wanted) {
+            if (-not (Test-Path (Join-Path $root $file))) { throw "$file is missing from the archive" }
+          }
+
+          $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot"
+          $exe = Join-Path $root "bin/vglyph.exe"
+          & $exe --version
+          if ($LASTEXITCODE -ne 0) { throw "--version exited with $LASTEXITCODE" }
+          # in.gif comes from the CLI smoke test above; mp4 needs the x264 DLL.
+          $mp4 = Join-Path $env:RUNNER_TEMP "package.mp4"
+          & $exe convert (Join-Path $env:RUNNER_TEMP "in.gif") -o $mp4 -w 8
+          if ($LASTEXITCODE -ne 0 -or -not (Test-Path $mp4)) { throw "convert to mp4 exited with $LASTEXITCODE" }
+      - uses: actions/upload-artifact@v7
+        if: matrix.config == 'Release'
+        with:
+          name: vglyph-windows-x64
+          path: build/vglyph-*-windows-x64.zip
+          if-no-files-found: error
