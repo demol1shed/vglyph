@@ -6,6 +6,7 @@
 #include <cstdlib>
 #include <filesystem>
 #include <optional>
+#include <string>
 #include <system_error>
 #include <utility>
 #include <vector>
@@ -479,6 +480,38 @@ VGLYPH_TEST(mp4_even_sizes_are_not_padded) {
         return;
     }
     VGLYPH_CHECK(reader->info().src_width == 32 && reader->info().src_height == 16);
+}
+
+VGLYPH_TEST(mp4_is_encoded_with_four_threads) {
+    const TempDir dir;
+    VGLYPH_CHECK(dir.ok());
+    std::optional<MediaExporter> exporter;
+    open_exporter(dir.file("a.mp4"), ExportFormat::Mp4, 32, 16, exporter);
+    if (!exporter) {
+        return;
+    }
+    VGLYPH_CHECK(exporter->write_frame(solid(32, 16, kWhite), 0, 100'000).ok());
+    VGLYPH_CHECK(exporter->finish().ok());
+    // x264 writes its settings into the stream as text.
+    std::vector<std::uint8_t> bytes;
+    VGLYPH_CHECK(read_file(dir.file("a.mp4"), bytes));
+    const std::string text(bytes.begin(), bytes.end());
+    VGLYPH_CHECK(text.find(" threads=4 ") != std::string::npos);
+}
+
+VGLYPH_TEST(mp4_has_a_lower_pixel_cap_than_png) {
+    const TempDir dir;
+    VGLYPH_CHECK(dir.ok());
+    const vglyph::Result<MediaExporter> over =
+        MediaExporter::open(dir.file("over.mp4"), ExportFormat::Mp4, 4098, 2304);
+    VGLYPH_CHECK(over.error_if() != nullptr && over.error_if()->code == ErrorCode::LimitExceeded);
+    std::error_code ec;
+    VGLYPH_CHECK(!fs::exists(dir.file("over.mp4"), ec));
+
+    std::optional<MediaExporter> at_cap;
+    open_exporter(dir.file("cap.mp4"), ExportFormat::Mp4, 4096, 2304, at_cap);
+    std::optional<MediaExporter> png;
+    open_exporter(dir.file("over.png"), ExportFormat::Png, 4098, 2304, png);
 }
 
 VGLYPH_TEST(mp4_accepts_the_whole_crf_range_and_rejects_the_rest) {
