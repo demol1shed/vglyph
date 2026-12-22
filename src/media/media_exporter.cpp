@@ -26,17 +26,18 @@ constexpr AVRational kCentis{1, 100};  // GIF delays are in hundredths of a seco
 // H.264 yuv420p needs even sizes: an odd side gets one extra pixel of background.
 [[nodiscard]] std::uint32_t round_up_even(std::uint32_t v) noexcept { return v + (v & 1u); }
 
-[[nodiscard]] Status check_output_size(std::uint32_t width, std::uint32_t height) {
+[[nodiscard]] Status check_output_size(std::uint32_t width, std::uint32_t height,
+                                       std::uint64_t max_pixels) {
     std::uint64_t pixels = 0;
     if (width == 0 || height == 0) {
         return make_error(ErrorCode::InvalidArgument, "output size must not be zero");
     }
     if (width > kMaxSourceDim || height > kMaxSourceDim ||
-        !checked_mul(width, height, pixels) || pixels > kMaxSourcePixels) {
+        !checked_mul(width, height, pixels) || pixels > max_pixels) {
         return make_error(ErrorCode::LimitExceeded,
                           "output is " + std::to_string(width) + "x" + std::to_string(height) +
                               ", over the " + std::to_string(kMaxSourceDim) + " per axis / " +
-                              std::to_string(kMaxSourcePixels) + " pixel cap");
+                              std::to_string(max_pixels) + " pixel cap");
     }
     return Status::success();
 }
@@ -95,7 +96,8 @@ private:
 };
 
 Status MediaExporter::Impl::open(const std::filesystem::path& path) {
-    if (Status size = check_output_size(width, height); !size.ok()) {
+    const std::uint64_t max_pixels = format == ExportFormat::Mp4 ? kMaxMp4Pixels : kMaxSourcePixels;
+    if (Status size = check_output_size(width, height, max_pixels); !size.ok()) {
         return size;
     }
 
@@ -162,7 +164,8 @@ Status MediaExporter::Impl::open(const std::filesystem::path& path) {
         // Without B-frames dts equals pts, so the muxer derives each frame's duration
         // from the pts gaps and a variable frame rate survives a read-back exactly.
         enc->max_b_frames = 0;
-        // Fixed, not the CPU count: x264's output depends on the number of threads.
+        // Fixed, not the CPU count: x264's output depends on the number of threads. It can
+        // still differ between CPU models and library versions.
         enc->thread_count = 4;
         rc = av_opt_set_int(enc->priv_data, "crf", options.crf, 0);
         if (rc < 0) {

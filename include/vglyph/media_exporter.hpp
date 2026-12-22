@@ -19,6 +19,10 @@ enum class ExportFormat { Png, Gif, Mp4 };
 inline constexpr int kMinCrf = 0;
 inline constexpr int kMaxCrf = 51;
 
+// MP4 only: 4096x2304, the largest frame of H.264 level 5.2. The encoder queues
+// dozens of frames, so its memory use grows with the frame size.
+inline constexpr std::uint64_t kMaxMp4Pixels = 9'437'184;
+
 struct ExportOptions {
     int crf = 20;          // MP4 only: H.264 quality, 0 (lossless) to 51 (worst)
     Rgb bg_color{0, 0, 0}; // MP4 only: fills the pixel added to an odd width or height
@@ -28,7 +32,8 @@ class MediaExporter {
 public:
     // Creates `path` and prepares to write frames of exactly width x height
     // pixels. Fails with InvalidArgument (zero size, crf out of range),
-    // LimitExceeded (over kMaxSourceDim per axis or kMaxSourcePixels),
+    // LimitExceeded (over kMaxSourceDim per axis, or over kMaxSourcePixels,
+    // kMaxMp4Pixels for MP4),
     // UnsupportedFormat (this FFmpeg build lacks the encoder) or IoError
     // (the file cannot be created). open() creates the file; after any later
     // error the caller removes the incomplete file.
